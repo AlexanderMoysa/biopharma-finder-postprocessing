@@ -103,8 +103,6 @@ def uv_import_panel(dataset):
                 result.append({'rt':peak.rt_min,'y':y,'label':f'{name}Peak {peak.peak_no}'})
             return result
         labels=[dict(p,rt_only=True) for p in peak_labels(t)]
-        for p in labels:
-            fig.add_trace(go.Scatter(x=[p['rt']],y=[p['y']],mode='markers',showlegend=False,name=p['label']))
         if not labels: st.caption('RT labels require one unambiguously matched integration report.')
         xd,yd=data_range(d.time_min),data_range(d.signal_mau)
         chromatogram_view('uv_trace_plot_'+choice,xd,yd,lambda x,y:add_peak_labels(fig,labels,x or xd,y))
@@ -119,7 +117,6 @@ def uv_import_panel(dataset):
                 overlay.add_trace(go.Scattergl(x=z.time_min,y=z.signal_mau,mode='lines',name=item.sample_name+' · '+item.source_file,line=dict(color=color)))
                 for p in peak_labels(item,item.sample_name+' · '):
                     overlay_labels.append(dict(p,color=color))
-                    overlay.add_trace(go.Scatter(x=[p['rt']],y=[p['y']],mode='markers',marker=dict(color=color),showlegend=False,name=p['label']))
                 all_x.extend(z.time_min); all_y.extend(z.signal_mau)
             overlay.update_layout(title='UV trace comparison · common axes',xaxis_title='RT (min)',yaxis_title='Absorbance (mAU)')
             ox,oy=data_range(all_x),data_range(all_y)

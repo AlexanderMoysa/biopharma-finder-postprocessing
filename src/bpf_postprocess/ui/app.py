@@ -42,7 +42,7 @@ from bpf_postprocess.reports.exports import (
 
 st.set_page_config(page_title="BioPharma Finder Post-processing", layout="wide", page_icon="🧪")
 st.title("BioPharma Finder · Peptide Mapping")
-st.caption("v0.4.14 · Local analysis · multiple experiments and RAW runs · experimental PMF reader")
+st.caption("v0.4.15 · Local analysis · multiple experiments and RAW runs · experimental PMF reader")
 # Stable Streamlit-key CSS classes (not brittle internal DOM selectors).
 st.markdown("""<style>
 .st-key-peptide_comparison_panel, .st-key-multiplesample_comparison_panel {

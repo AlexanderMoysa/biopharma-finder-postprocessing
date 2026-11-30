@@ -37,7 +37,7 @@ def peak_text(p):
     return [f"{p['rt']:.3f} min", *str(p.get('label') or '').splitlines()] if not p.get('rt_only') else [f"{p['rt']:.3f}"]
 
 
-def add_peak_labels(fig, peaks, x_range, y_range=None, *, body_height=None):
+def add_peak_labels(fig, peaks, x_range, y_range=None, *, body_height=None, native_auto_x=False, native_auto_y=False):
     """Restore v0.4.11 apex-relative arrows, not a separate annotation strip.
 
     RT and peptide text are kept intact. Nearby labels are locally staggered;
@@ -112,4 +112,36 @@ def add_peak_labels(fig, peaks, x_range, y_range=None, *, body_height=None):
                            textangle=angle, font=dict(size=fs,color='#202020'),
                            arrowcolor=p.get('color','#666666'), arrowwidth=.8,
                            bgcolor='rgba(255,255,255,0.85)', align='center')
+    # RT alignment uses the original Plotly autoranges (v0.4.11) in Auto
+    # mode. Do not change the relative UV/MS vertical scale with added headroom.
+    if native_auto_x:
+        out.update_xaxes(range=None, autorange=True)
+    if native_auto_y:
+        out.update_layout(yaxis=dict(range=None, autorange=True))
     return out
+
+def add_ms_group_markers(fig, groups, delay):
+    """v0.4.11 positions: original RT and RT minus delay, on MS area axis.
+
+    Explicit colors and original marker shapes keep the two series distinct
+    when the white Plotly template is used on a dark Streamlit page.
+    """
+    import plotly.graph_objects as go
+    if groups.empty:
+        return fig
+    for label, offset, color, symbol in (
+        ('Original MS groups', 0, '#1764c0', 'x'),
+        ('Corrected MS groups', delay, '#d62728', 'circle'),
+    ):
+        if offset is None:
+            continue
+        fig.add_trace(go.Scatter(
+            x=groups.ms_rt_min-offset, y=groups.ms_group_area,
+            mode='markers', name=label, text=groups.identification,
+            customdata=groups.ms_rt_min,
+            hovertemplate='%{text}<br>Displayed RT %{x:.6f}<br>Original RT %{customdata:.6f}<br>MS group area %{y:.3g}<extra></extra>',
+            marker=dict(symbol=symbol, size=8, color=color),
+        ), secondary_y=True)
+    return fig
+
+

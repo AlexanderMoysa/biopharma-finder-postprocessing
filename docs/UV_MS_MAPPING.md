@@ -22,6 +22,6 @@ Sequence Coverage, Abundance (mol), Recovery, existing component and peptide fil
 ## v0.4.12 display controls
 
 - Select per-RAW and overall ID Type separately in the main sidebar (AND). All standard and observed source categories default to selected; missing values stay distinct from NoID.
-- Expand tables and chromatograms using the explicit full-window checkbox; uncheck to restore the normal view. Native grid/Plotly controls remain available.
+- Use the native fullscreen button in the grid/Plotly toolbar to enter or exit fullscreen. No custom expansion checkbox.
 - RT and primary intensity limits are independent, with Auto and Reset axes. Alignment also supports separate MS group area limits. The raw UV preview supports a common-axis multi-trace overlay.
 - In annotated views, each integrated peak in the displayed RT range gets its own vertical label lane with RT to 3 decimals; full selected annotation text is wrapped, never truncated. No labels mode explicitly hides labels. Raw UV labels require a unique integration match. Very dense plots grow vertically; scroll the expanded panel. Native zoom may clip labels near the horizontal edges; use manual RT limits to reflow. PNG/SVG and interactive HTML in the mapping dialog use the chosen manual limits; batch exports use the full RT range. No mapping, area calculation or integration changes are made.

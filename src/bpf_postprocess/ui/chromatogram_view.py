@@ -1,7 +1,6 @@
-"""Reusable independent RT/intensity range controls and expanded plot panel."""
+"""Reusable independent RT/intensity range controls and native Plotly controls."""
 from __future__ import annotations
 from bpf_postprocess.reports.chromatogram_layout import axis_range, data_range
-from bpf_postprocess.ui.expanded_view import expanded_view
 
 
 def _axis(label, key, defaults):
@@ -23,23 +22,21 @@ def chromatogram_view(key, x_defaults, y_defaults, build, *, secondary_defaults=
     Returns displayed figure and selected limits for consistent figure export.
     """
     import streamlit as st
-    with expanded_view(key,'chromatogram') as expanded:
-        def reset():
-            for name, defaults in [('rt',x_defaults),('uv',y_defaults),('ms',secondary_defaults)]:
-                if defaults is None: continue
-                k=key+'_'+name
-                st.session_state[k+'_auto']=True
-                st.session_state[k+'_lo']=float(defaults[0])
-                st.session_state[k+'_hi']=float(defaults[1])
-        with st.expander('Chromatogram axes · RT and intensity',expanded=True):
-            st.button('Reset axes',key=key+'_reset',on_click=reset)
-            a,b=st.columns(2)
-            with a: xr=_axis('RT (min)',key+'_rt',x_defaults)
-            with b: yr=_axis('Intensity (mAU)',key+'_uv',y_defaults)
-            sr=_axis('MS group area',key+'_ms',secondary_defaults) if secondary_defaults else None
-            st.caption('Display only — does not change integrated peaks or mapping. Labels follow the UV apex; use manual RT limits to inspect crowded regions.')
-        fig=build(xr,yr)
-        if sr is not None: fig.update_layout(yaxis2=dict(range=list(sr),autorange=False))
-        if expanded: fig.update_layout(height=max(720,fig.layout.height or 0))
-        st.plotly_chart(fig,width='stretch',theme=None,key=key+'_figure',config={'scrollZoom':True,'displaylogo':False})
-        return fig,xr,yr
+    def reset():
+        for name, defaults in [('rt',x_defaults),('uv',y_defaults),('ms',secondary_defaults)]:
+            if defaults is None: continue
+            k=key+'_'+name
+            st.session_state[k+'_auto']=True
+            st.session_state[k+'_lo']=float(defaults[0])
+            st.session_state[k+'_hi']=float(defaults[1])
+    with st.expander('Chromatogram axes · RT and intensity',expanded=True):
+        st.button('Reset axes',key=key+'_reset',on_click=reset)
+        a,b=st.columns(2)
+        with a: xr=_axis('RT (min)',key+'_rt',x_defaults)
+        with b: yr=_axis('Intensity (mAU)',key+'_uv',y_defaults)
+        sr=_axis('MS group area',key+'_ms',secondary_defaults) if secondary_defaults else None
+        st.caption('Display only — does not change integrated peaks or mapping. Labels follow the UV apex; use manual RT limits to inspect crowded regions.')
+    fig=build(xr,yr)
+    if sr is not None: fig.update_layout(yaxis2=dict(range=list(sr),autorange=False))
+    st.plotly_chart(fig,width='stretch',theme=None,key=key+'_figure',config={'scrollZoom':True,'displaylogo':False})
+    return fig,xr,yr

@@ -24,29 +24,19 @@ def _choose(frame, table_id, required=()):
 
 def show_table(frame, *, table_id, **kwargs):
     import streamlit as st
-    from contextlib import nullcontext
-    from bpf_postprocess.ui.expanded_view import expanded_view
-    scope=expanded_view(table_id,'table') if table_id.startswith('uv_') else nullcontext(False)
-    with scope as expanded:
-        order=_choose(frame,table_id)
-        if not order:
-            st.info('No columns selected. Re-enable columns above to display the table.')
-            return None
-        if expanded: kwargs['height'] = 720
-        if table_id.startswith('uv_'): kwargs.setdefault('key', 'table_grid_'+table_id)
-        return st.dataframe(frame,column_order=order,**kwargs)
+    order=_choose(frame,table_id)
+    if not order:
+        st.info('No columns selected. Re-enable columns above to display the table.')
+        return None
+    if table_id.startswith('uv_'): kwargs.setdefault('key', 'table_grid_'+table_id)
+    return st.dataframe(frame,column_order=order,**kwargs)
 
 
 def edit_table(frame, *, table_id, required=(), **kwargs):
     import streamlit as st
-    from contextlib import nullcontext
-    from bpf_postprocess.ui.expanded_view import expanded_view
-    scope=expanded_view(table_id,'table') if table_id.startswith('uv_') else nullcontext(False)
-    with scope as expanded:
-        order=_choose(frame,table_id,required)
-        if not order:
-            st.info('No columns selected. Re-enable columns above to edit the table.')
-            return frame.copy()
-        if expanded: kwargs['height'] = 720
-        if table_id.startswith('uv_'): kwargs.setdefault('key', 'table_editor_'+table_id)
-        return st.data_editor(frame,column_order=order,**kwargs)
+    order=_choose(frame,table_id,required)
+    if not order:
+        st.info('No columns selected. Re-enable columns above to edit the table.')
+        return frame.copy()
+    if table_id.startswith('uv_'): kwargs.setdefault('key', 'table_editor_'+table_id)
+    return st.data_editor(frame,column_order=order,**kwargs)

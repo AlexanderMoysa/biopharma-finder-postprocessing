@@ -8,6 +8,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from bpf_postprocess.processing.rt_alignment import AlignmentSettings, estimate_delay, review_landmarks, corrected_ms
 from bpf_postprocess.ui.table_columns import show_table, edit_table
+from bpf_postprocess.reports.chromatogram_layout import add_ms_group_markers
 
 
 def _csv(d,key,name):
@@ -107,16 +108,12 @@ def alignment_panel(dataset, matched, integration, traces):
         from bpf_postprocess.processing.rt_alignment import ms_groups, uv_peaks, AlignmentResult
         res=AlignmentResult(None,pd.DataFrame(),ms_groups(ms,cfg),uv_peaks(trace,cfg,integ),(), 'Not calculated')
     fig=make_subplots(specs=[[{'secondary_y':True}]])
-    if trace is not None: fig.add_trace(go.Scattergl(x=trace.data.time_min,y=trace.data.signal_mau,mode='lines',name='UV (mAU)'),secondary_y=False)
+    if trace is not None: fig.add_trace(go.Scattergl(x=trace.data.time_min,y=trace.data.signal_mau,mode='lines',name='UV (mAU)',line={'color':'#28669b'}),secondary_y=False)
     if integ is not None:
         for p in integ.data.itertuples(): fig.add_vrect(x0=p.rt_start_min,x1=p.rt_stop_min,opacity=.10,line_width=0,fillcolor='gray')
-        fig.add_trace(go.Scatter(x=integ.data.rt_min,y=integ.data.height_mau,mode='markers',name='Integration apex / height',marker={'symbol':'diamond'}),secondary_y=False)
+        fig.add_trace(go.Scatter(x=integ.data.rt_min,y=integ.data.height_mau,mode='markers',name='Integration apex / height',marker={'symbol':'diamond','color':'#777777'}),secondary_y=False)
     g=res.ms_groups
-    if not g.empty:
-        for label,offset,visible in [('Original MS groups',0,True),('Corrected MS groups',delay,True)]:
-            if offset is None: continue
-            x=g.ms_rt_min-offset; y=g.ms_group_area
-            fig.add_trace(go.Scatter(x=x,y=y,mode='markers',name=label,text=g.identification,customdata=g.ms_rt_min,hovertemplate='%{text}<br>Displayed RT %{x:.6f}<br>Original RT %{customdata:.6f}<br>MS group area %{y:.3g}<extra></extra>',marker={'symbol':'x' if label.startswith('Original') else 'circle','size':8}),secondary_y=True)
+    add_ms_group_markers(fig,g,delay)
     fig.update_xaxes(title='Retention time (min)'); fig.update_yaxes(title='UV signal / peak height (mAU)',secondary_y=False); fig.update_yaxes(title='MS group area (not TIC)',secondary_y=True)
     fig.update_layout(height=510,hovermode='closest',title=r.raw_file,legend={'orientation':'h'},uirevision=choice)
     from bpf_postprocess.ui.chromatogram_view import chromatogram_view
@@ -125,7 +122,7 @@ def alignment_panel(dataset, matched, integration, traces):
     ms_ys=[v for tr in fig.data if tr.yaxis=='y2' for v in tr.y]
     xd,yd=data_range(xs),data_range(ys)
     labels=[{'rt':p.rt_min,'y':p.height_mau,'label':f'UV peak {p.peak_no}','rt_only':True} for p in integ.data.itertuples()] if integ is not None else []
-    chromatogram_view('uv_al_overlay_'+scope+choice,xd,yd,lambda x,y:add_peak_labels(fig,labels,x or xd,y),
+    chromatogram_view('uv_al_overlay_'+scope+choice,xd,yd,lambda x,y:add_peak_labels(fig,labels,x or xd,y,native_auto_x=x is None,native_auto_y=y is None),
                       secondary_defaults=data_range(ms_ys) if ms_ys else None)
     if delay is None: st.info('Enter or calculate a delay to review corrected MS times.'); return
     review=review_landmarks(res,delay,tol)

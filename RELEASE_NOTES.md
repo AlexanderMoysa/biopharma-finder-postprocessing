@@ -1,3 +1,7 @@
+# v0.4.15 — native fullscreen and alignment markers
+
+Remove custom fullscreen checkbox and CSS. Use native table/Plotly fullscreen. Restore v0.4.11 automatic axis scaling in RT alignment; original MS markers use original RT, corrected markers use RT minus delay, both on MS group area axis. Explicit blue crosses and red filled circles. No additional markers on plain UV preview. Manual ranges and RT annotations retained.
+
 # v0.4.14 — chromatogram hotfix
 
 Restore v0.4.11 peak-relative annotations and white plot backgrounds. No global annotation lanes. Manual axes, fullscreen, independent ID filters, and scientific calculations retained. Dense plots may require RT zoom. Labels outside manual viewport are omitted from display only.
