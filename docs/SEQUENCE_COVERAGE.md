@@ -19,17 +19,18 @@ The full protein *reference sequence* can be read from `ExperimentSummary.json` 
 - Count each amino-acid position **once** for residue coverage even if dozens of selected charge states, modifications or disulfide-linked peptides overlap it.
 - Coverage = 100 × (number of distinct covered residues) / (length of the reference chain). If the full reference length is inferred rather than confirmed, the value is **provisional**.
 - MS Area for a selected peptide identification is the sum of its selected positive-area component records **within one RAW**. RT is reported from the selected, largest-area component.
-- Number of selected MS peaks = number of selected component records assigned to each chain (not the number of replicate injections).
-- For disulfide-linked peptides spanning multiple different chains, *allocated* area is divided equally among those unique chains. This is an **exploratory area proxy**, not Thermo's exact protein MS Peak Area or molar abundance.
-- The reported `Selected MS area (%)` is the allocated area for a chain / total allocated area of all mapped chains × 100. Non-mapped/unknown signals are not included in the map.
-- `Abundance (mol)` remains N/A. Do **not** infer molar fractions from MS peak areas without an appropriate response/quantification model.
-- Intensity colors are based on each selected peptide feature's total MS Area divided by the largest selected peptide's MS Area **in that RAW**. These are not Thermo-specific peptide recovery values.
+- Number of selected MS peaks = number of selected component records assigned once to the first chain in the original BF identification (not the number of replicate injections).
+- For disulfide-linked peptides, the whole measured MS area is credited once to that first chain. All visible linked segments contribute to coverage and regional Recovery separately.
+- The reported `Selected MS area (%)` is the area for a selected summary owner / total area of selected summary owners × 100. Non-mapped/unknown signals and unselected owners are excluded. Hidden owners are not reassigned; a visible partner can have coverage but no attributed peaks.
+- `Proteins to map` controls map, summary, recovery, abundance, and exports. The target-name default hides recognized digestion enzymes/auxiliary proteins, not unknown targets. Clear stops map generation. Full references are retained for linked-ID validation.
+- `Abundance (mol)` is reconstructed for supported Reduced runs and experimentally for Non-reduced disulfide-linked runs in v0.4.5; otherwise N/A. See [quantitation model and validation](BF_STYLE_MAPPING.md). It is not calibrated molar concentration.
+- Detailed intensity colors retain the original feature-area proxy. Compact uses reconstructed Recovery for supported reduced and experimental non-reduced data; otherwise a labeled regional area proxy.
 - Additional map thresholds are **optional and default to zero**. They include minimum selected-peptide MS Area, minimum confidence, maximum peptide mass, minimum relative MS-signal percentage, and an exploratory overlap signal threshold. Setting any positive threshold can intentionally exclude some checked peptides; default zero includes all checked, detected positive-area peptides.
 - Missing/zero-area peptides do not contribute coverage. Missing or ambiguous protein positions are not fabricated.
 
 ## Visual elements and downloads
 
-- BF-inspired top summary table (`Proteins`, selected MS peaks, allocated MS Area %, residue coverage %, `Abundance (mol)` N/A).
+- BF-inspired top summary table (`Proteins`, selected MS peaks, allocated MS Area %, residue coverage %, `Abundance (mol)` where supported).
 - One chain-at-a-time number line and amino-acid sequence, with colored selected-peptide bars and RT labels, including explicit segments of interchain/intrachain disulfide peptides.
 - Editable reference sequences, per-RAW selector and mapping threshold controls.
 - Direct PNG, SVG, PDF image exports, mapped segments CSV, complete Excel workbook with `ProteinCoverage`, `MappedPeptides`, `MappedSegments`, `Residues`, `Parameters`, `Warnings`.
@@ -45,4 +46,4 @@ Thermo references (official):
 - [BioPharma Finder 5.2 — Modify Sequence Coverage Map parameters](https://docs.thermofisher.com/r/BioPharma-Finder-5.2-Peptide-Mapping-Analysis-User-Guide/1291931019v2)
 - [BioPharma Finder 5.2 — Coverage Results table parameters](https://docs.thermofisher.com/r/BioPharma-Finder-5.2-Peptide-Mapping-Analysis-User-Guide/1291896459v2)
 
-Our map is **BF-inspired, not algorithmically identical**. Thermo's exact recovery/color rules and abundance (mol) calculation are not reproduced from a native CSV or PMF. Results should be compared to BioPharma Finder for method validation before regulated use. Chain sequences inferred from CSV require verification, especially when total coverage appears 100%.
+Our map is **BF-inspired, not generally validated as algorithmically identical**. The reconstructed Recovery and Abundance match the reduced reference tests; additional BF thresholds and complex assignments remain unvalidated. Results should be compared to BioPharma Finder for method validation before regulated use. Chain sequences inferred from CSV require verification, especially when total coverage appears 100%.

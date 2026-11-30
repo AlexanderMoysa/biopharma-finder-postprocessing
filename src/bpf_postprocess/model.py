@@ -17,13 +17,14 @@ COLS = [
     "bf_ratio_label", "bf_ratio", "bf_max_condition", "bf_min_condition",
     "bf_max_ms_area", "bf_avg_ms_area_condition", "bf_cv_pct_condition", "comment",
     "delta_ppm_overall", "bf_csv_source_file",
+    "rt_start_min", "rt_stop_min", "asr", "theoretical_mass_origin", "missed_cleavages_origin", "id_type_origin", "delta_ppm_origin", "bf_id_mass_da", "bf_id_mass_type", "best_asr_origin", "candidate_disulfide_sites",
     "source_file", "source_type", "annotation_origin", "import_note",
 ]
 NUMERIC_COLS = [
     "component_no", "rt_min", "mz", "charge", "mono_mass_da", "ms_area",
     "confidence_pct", "delta_ppm", "delta_ppm_overall", "best_asr", "avg_mass_da",
     "mono_mass_theo_da", "missed_cleavages", "bf_ratio", "bf_max_ms_area",
-    "bf_avg_ms_area_condition", "bf_cv_pct_condition",
+    "bf_avg_ms_area_condition", "bf_cv_pct_condition", "rt_start_min", "rt_stop_min", "asr", "bf_id_mass_da",
 ]
 
 @dataclass

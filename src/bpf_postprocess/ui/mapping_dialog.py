@@ -7,10 +7,12 @@ import re
 import pandas as pd
 import streamlit as st
 
-from bpf_postprocess.processing.coverage import ProteinChain, reference_chains, calculate_coverage
-from bpf_postprocess.reports.coverage_map import coverage_figure_bytes, report_tables, mapping_package
-from bpf_postprocess.processing.coverage_display import compact_coverage_segments
+from bpf_postprocess.processing.coverage import ProteinChain, reference_chains, calculate_coverage, default_mapping_proteins
+from bpf_postprocess.reports.coverage_map import coverage_figure_bytes, report_tables, mapping_package, bf_summary_table
+from bpf_postprocess.processing.coverage_display import display_regions
+from bpf_postprocess.processing.combined_coverage import combine_residue_coverage
 from bpf_postprocess.reports.exports import csv_bytes, excel_bytes
+from bpf_postprocess.ui.table_columns import show_table
 
 
 @st.dialog("Sequence Coverage Map · selected peptides only", width="large")
@@ -54,7 +56,36 @@ def open_mapping_dialog(
         st.error("No protein reference could be recovered. Import a native PMF containing protein "
                  "sequences, or a BioPharma Finder CSV with positional peptide identifications.")
         return
-    st.markdown("**Protein reference sequences**")
+    st.markdown("**Proteins to map**")
+    protein_key = f"map_proteins_{epoch}_{exp}"
+    widget_key = protein_key + "_widget"
+    numbers = [c.number for c in reference]
+    target_numbers = default_mapping_proteins(reference)
+    labels = {c.number: f"{c.number}:{c.name} ({len(c.sequence)} aa)" for c in reference}
+    if protein_key not in st.session_state:
+        st.session_state[protein_key] = target_numbers
+    else:
+        current = st.session_state[protein_key]
+        if any(n not in numbers for n in current):
+            st.session_state[protein_key] = [n for n in current if n in numbers]
+    if widget_key not in st.session_state or any(n not in numbers for n in st.session_state[widget_key]):
+        st.session_state[widget_key] = st.session_state[protein_key]
+    a,b,c = st.columns(3)
+    if a.button("Select all", key=f"map_proteins_all_{epoch}_{exp}"):
+        st.session_state[widget_key] = numbers
+    if b.button("Select targets", key=f"map_proteins_targets_{epoch}_{exp}"):
+        st.session_state[widget_key] = target_numbers
+    if c.button("Clear", key=f"map_proteins_clear_{epoch}_{exp}"):
+        st.session_state[widget_key] = []
+    selected_proteins = st.multiselect("Proteins to map", numbers,
+        format_func=lambda n: labels[n], key=widget_key,
+        help="Known digestion enzymes and auxiliary proteins are initially excluded by name. All proteins can be selected manually.")
+    st.session_state[protein_key] = list(selected_proteins)
+    st.caption("Only selected proteins are shown and used for normalization. Linked complexes retain coverage on selected partner chains; peak count and area belong to the first chain in the original BF identification.")
+    if not selected_proteins:
+        st.info("No proteins selected. Select one or more proteins to generate a map.")
+        return
+    st.markdown("**Protein reference sequences (including hidden linked partners)**")
     st.caption("Native PMF: full reference from ExperimentSummary. CSV: reconstructed from "
                "identification positions across imported files, **not** used as coverage evidence. "
                "For CSV, confirm complete chain termini before interpreting percent coverage.")
@@ -93,7 +124,7 @@ def open_mapping_dialog(
                   maximum_peptide_mass_da=max_mass,minimum_relative_signal_pct=min_signal,
                   minimum_overlap_signal_pct=min_overlap)
     try:
-        report=calculate_coverage(scoped,run,editable_chains,**settings)
+        report=calculate_coverage(scoped,run,editable_chains,selected_protein_numbers=selected_proteins,**settings)
     except ValueError as exc:
         st.error(f"Cannot generate this sequence coverage map: {exc}")
         return
@@ -103,31 +134,35 @@ def open_mapping_dialog(
     for warning in dict.fromkeys(report.warnings):
         st.warning(warning)
     st.markdown("**Coverage summary — current RAW**")
-    st.dataframe(report.summary,width="stretch",hide_index=True)
-    st.caption("MS peak area is an explicitly allocated fraction of selected peptide signal "
-               "(a disulfide-linked peak shared across chains is divided equally). "
-               "Molar abundance is **not** calculated from MS Area. "
-               "Colors denote selected-peptide signal relative to the strongest selected feature in this RAW.")
+    show_table(bf_summary_table(report),table_id="mapping_summary",width="stretch",hide_index=True)
+    st.caption("Summary MS peaks and the full measured area are assigned once to the first protein in the BF identification. "
+               "The linked peptide still contributes to every selected partner region. "
+               "Abundance uses separately selected quantitative signals for supported runs; non-reduced is experimental; "
+               "otherwise N/A. Detailed colors retain the original MS-area proxy.")
     view_label=st.radio(
         "Coverage map display",
         ["BF-style compact (one bar per peptide region)",
          "Detailed (all selected peptide identifications)"],
         horizontal=True, key=f"map_view_{epoch}_{run}",
         help="Both modes use only the applied selections from this RAW. The compact view "
-             "groups modified forms and charge states by the same chain interval for display; "
+             "groups eligible forms and charge states by the same chain interval for display; "
              "reported component counts and integrated areas remain unchanged.",
     )
     view_mode='compact' if view_label.startswith('BF-style') else 'detailed'
     if view_mode=='compact':
-        st.caption("BF-style visual layout: one bar per sequence interval, RT from its strongest selected "
-                   "identification; color bins use regional MS Area / strongest region in the same chain. "
-                   "This **approximates**, but does not reproduce, Thermo Peptide Recovery.")
+        if report.quantitation is not None and report.quantitation.available:
+            st.caption("Reconstructed BF Recovery: eligible regional area divided by the chain self-weighted mean. "
+                       "RT is from the strongest eligible component. Counts/coverage include all mapped selections; "
+                       "adduct and gas-phase annotations remain in the detailed view. Linked-peptide quantitation is a research reconstruction.")
+        else:
+            st.caption("Fallback: regional MS Area / strongest interval in the same chain (not BF Recovery). "
+                       "Molar abundance unavailable for this run.")
     st.image(coverage_figure_bytes(report,'png',residues_per_row,view_mode=view_mode),width='stretch')
     if view_mode=='compact':
         st.markdown("**Compact peptide regions — one representative per sequence interval**")
-        st.dataframe(compact_coverage_segments(report.segments),width="stretch",hide_index=True,height=220)
+        show_table(display_regions(report),table_id="mapping_regions",width="stretch",hide_index=True,height=220)
     st.markdown("**All selected peptide segments used for calculation**")
-    st.dataframe(report.segments,width="stretch",hide_index=True,height=220)
+    show_table(report.segments,table_id="mapping_segments",width="stretch",hide_index=True,height=220)
     image_cols=st.columns(3)
     for col,ext,mime in zip(image_cols,('png','svg','pdf'),('image/png','image/svg+xml','application/pdf')):
         with col:
@@ -137,7 +172,7 @@ def open_mapping_dialog(
                                key=f'map_{ext}_{view_mode}_{epoch}_{run}')
     dl1,dl2=st.columns(2)
     with dl1:
-        selected_table=(compact_coverage_segments(report.segments) if view_mode=='compact'
+        selected_table=(display_regions(report) if view_mode=='compact'
                         else report.segments)
         st.download_button("⬇ Visible map regions CSV",data=csv_bytes(selected_table),
                            file_name=f"coverage_{view_mode}_{report.raw_file}.csv",mime="text/csv")
@@ -145,12 +180,51 @@ def open_mapping_dialog(
         st.download_button("⬇ Complete Mapping Excel",data=excel_bytes(report_tables(report)),
                            file_name=f"sequence_coverage_{report.raw_file}.xlsx",
                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    with st.expander("Combined coverage: qualitative union of selected RAW files", expanded=False):
+        st.caption("Our additional analysis (not the BF default view). Union of covered residues only; "
+                   "no pooling of peak counts, MS Area, Recovery or Abundance. Same experiment and protein scope.")
+        union_candidates = [candidate for candidate in available if candidate.split(' / ',1)[0] == exp]
+        union_runs = st.multiselect("RAW files for combined coverage", union_candidates,
+            default=union_candidates, key=f"map_union_runs_{epoch}_{selector_key}_{exp}")
+        if st.checkbox("Show combined coverage", key=f"map_union_enabled_{epoch}_{exp}"):
+            if not union_runs:
+                st.info("Select at least one RAW file for the union.")
+            else:
+                try:
+                    union_reports = [calculate_coverage(scoped, candidate, editable_chains,
+                        selected_protein_numbers=selected_proteins, **settings) for candidate in union_runs]
+                    union_summary, union_residues = combine_residue_coverage(union_reports)
+                except ValueError as exc:
+                    st.error(str(exc))
+                else:
+                    show_table(union_summary,table_id="mapping_union_summary", width="stretch", hide_index=True)
+                    show_table(union_residues,table_id="mapping_union_residues", width="stretch", hide_index=True, height=220)
+                    st.download_button("Download combined coverage Excel", data=excel_bytes({
+                        "CombinedCoverage": union_summary, "Residues": union_residues}),
+                        file_name="combined_sequence_coverage.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     with st.expander("Batch export: RAW files available under global filters",expanded=False):
         selection_fields=[c for c in ('experiment','raw_file','component_no','identification','ms_area','rt_min')
                           if c in scoped.columns]
+        # Keep selection state per experiment. Other experiments use their own
+        # saved selection (if present), otherwise the target-name default.
+        batch_plans = {}
+        for candidate in available:
+            candidate_exp = candidate.split(' / ',1)[0]
+            if candidate_exp in batch_plans:
+                continue
+            refs = editable_chains if candidate_exp == exp else reference_chains(candidate_exp,all_imported_rows,experiment_metadata)
+            if candidate_exp != exp:
+                refs = [ProteinChain(c.number, c.name,
+                    st.session_state.get(f"map_seq_{epoch}_{candidate_exp}_{c.number}",c.sequence),
+                    c.source, st.session_state.get(f"map_confirm_{epoch}_{candidate_exp}_{c.number}",c.verified)) for c in refs]
+            chosen = selected_proteins if candidate_exp == exp else st.session_state.get(
+                f"map_proteins_{epoch}_{candidate_exp}",default_mapping_proteins(refs))
+            chosen = [c.number for c in refs if c.number in chosen]
+            batch_plans[candidate_exp] = (refs, chosen)
         selection_signature=hashlib.sha1(("|".join(available)+"|"+
             scoped[selection_fields].to_csv(index=False)+"|"+
-            repr([(c.number,c.sequence,c.verified) for c in editable_chains])+"|"+
+            repr(batch_plans)+"|"+
             repr(settings)+"|"+str(residues_per_row)+"|"+str(epoch)).encode()).hexdigest()
         if st.session_state.get("prepared_mapping_signature") != selection_signature:
             st.session_state.pop("prepared_selected_mapping_zip",None)
@@ -158,17 +232,17 @@ def open_mapping_dialog(
         st.caption("The ZIP contains **both compact and detailed** PNG, SVG and PDF maps, "
                    "CSV tables and an Excel workbook per filtered RAW. "
                    "Coverage uses only applied peptide selections and these mapping parameters, "
-                   "not all imported peptides.")
+                   "not all imported peptides. Each experiment uses its own protein selection or the target default.")
         if st.button("Prepare ZIP for selected RAW files",key="prepare_mapping_zip"):
             batch=[]
             for candidate in available:
                 candidate_exp=candidate.split(' / ',1)[0]
-                refs=editable_chains if candidate_exp==exp else reference_chains(candidate_exp,all_imported_rows,experiment_metadata)
-                if not refs:
-                    st.warning(f"Skipped {candidate}: missing reference")
+                refs, chosen = batch_plans[candidate_exp]
+                if not refs or not chosen:
+                    st.warning(f"Skipped {candidate}: missing reference or no proteins selected")
                     continue
                 try:
-                    batch.append(calculate_coverage(scoped,candidate,refs,**settings))
+                    batch.append(calculate_coverage(scoped,candidate,refs,selected_protein_numbers=chosen,**settings))
                 except ValueError as exc:
                     st.warning(f"Skipped {candidate}: {exc}")
             if batch:
@@ -179,7 +253,6 @@ def open_mapping_dialog(
                                data=st.session_state["prepared_selected_mapping_zip"],
                                file_name="selected_raw_sequence_coverage_maps.zip",mime="application/zip",
                                key="download_mapping_batch_zip")
-    st.caption("The BF-style view matches layout and major color classes through an independently "
-               "defined chain-normalized MS-area proxy. It does not claim numerical equivalence "
-               "to Thermo's internal peptide recovery or molar abundance algorithms. "
-               "Only selected peptide components in the chosen RAW are used.")
+    st.caption("Only selected peptide components in the chosen RAW are used. Reconstructed BF quantitation "
+               "is checked against four selections of one reduced insulin run and a separate 6 h reduced/non-reduced pair, not across all methods. "
+               "RT and lane placement remain approximate. See BFQuantitationAudit in the Excel export.")

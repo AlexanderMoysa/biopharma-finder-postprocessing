@@ -99,6 +99,33 @@ def locate_runs(pmf: bytes, info: dict) -> list[dict]:
     return runs
 
 
+def native_peptide_fields(pmf: bytes, start: int, end: int, annotation: str) -> dict:
+    """Validated BF 5.0.68.8 layout; leave ambiguous layouts blank.
+
+    The ASR at end+10 is the *run* ASR, not experiment Best ASR.
+    Positive ASR distinguishes MS2 from Full in validated exports.
+    """
+    out = {"Avg Mass Exp. (Da)": None, "RT Start": None, "RT Stop": None,
+           "ASR": None, "ID Type": None}
+    if start < 54 or end + 34 > len(pmf) or pmf[end+30:end+34] != MARKER + b"\x00":
+        return out
+    avg = struct.unpack_from("<f", pmf, start-16)[0]
+    rt_start, rt_stop = struct.unpack_from("<ff", pmf, start-54)
+    asr = struct.unpack_from("<f", pmf, end+10)[0]
+    if math.isfinite(avg) and 0 <= avg < 200000: out["Avg Mass Exp. (Da)"] = avg
+    if all(math.isfinite(v) and 0 <= v < 150 for v in (rt_start, rt_stop)) and rt_start <= rt_stop:
+        out.update({"RT Start": rt_start, "RT Stop": rt_stop})
+    matched, possible = struct.unpack_from("<II", pmf, end+14)
+    if math.isfinite(asr) and 0 <= asr < 100000:
+        if asr == 0 and matched == 0 and possible == 0:
+            out["ASR"] = asr if annotation else None
+            out["ID Type"] = "Full" if annotation else "NoID"
+        elif annotation and asr > 0 and 0 < possible < 100000 and matched <= possible:
+            out["ASR"] = asr
+            out["ID Type"] = "MS2"
+    return out
+
+
 def extract_components(pmf: bytes, info: dict) -> tuple[list[dict], list[dict], dict]:
     """Scan observed PMF record structure; both identified & unidentified.
 
@@ -128,7 +155,7 @@ def extract_components(pmf: bytes, info: dict) -> tuple[list[dict], list[dict], 
             continue
         start = idx + 4
         end = start + 2 * count
-        if start < 46 or end + 6 > len(pmf):
+        if start < 54 or end + 6 > len(pmf):
             continue
         prefix = pmf[end:end + 2]
         if prefix not in COMPONENT_ID_PREFIXES:
@@ -176,6 +203,7 @@ def extract_components(pmf: bytes, info: dict) -> tuple[list[dict], list[dict], 
             "Mono Mass Exp. (Da)": monomass,
             # Blank ID means no confidence available for reporting.
             "Conf. Score (%)": confidence * 100 if annotation else "",
+            **native_peptide_fields(pmf, start, end, annotation),
         }
     rows = [item for run_rows in unique for _, item in sorted(run_rows.items())]
     audit = {

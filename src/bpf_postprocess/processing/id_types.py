@@ -2,7 +2,7 @@
 
 Original BF CSV has a global ID Type (Both/Full/MS2/NoID) and run-scoped
 ID Type:<raw>. The run-scoped value takes precedence for per-RAW analysis.
-Native PMF ID Type is not decoded by this project: do not infer from confidence.
+Native PMF run ID types use the validated record ASR/fragment fields; unsupported layouts remain unavailable. Never infer from confidence.
 """
 from __future__ import annotations
 

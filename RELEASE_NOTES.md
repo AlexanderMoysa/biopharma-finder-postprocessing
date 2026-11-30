@@ -1,0 +1,18 @@
+# v0.4.12 — UV–MS display improvements
+
+Based on the full supplied v0.4.11 source archive. Existing UV–MS mapping, alignment, main-peptide selection, quantitative calculations, and experimental source readers are unchanged.
+
+- Independent `ID Type (per RAW)` and `ID Type (overall BF experiment)` filters; select all / clear; AND logic; Both retained only as a distinct source value; unavailable not treated as NoID.
+- Explicit full-window expansion for UV tables and chromatograms; native widget controls remain available. Full-window CSS needs browser verification on the installed Streamlit version.
+- Independent RT and intensity manual limits, auto and reset; separate MS-group area limits in RT alignment; common-axis comparison for compatible UV traces.
+- Integrated peak RT labels (3 decimals) and peptide/modification labels in distinct vertical lanes. Long labels wrap without truncating; manual RT limits rebuild the layout. Very dense plots grow in height. Native zoom may clip labels horizontally at the view boundary; manual range settings are preferred for exports.
+- Mapping PNG/SVG/HTML exports honor manual range settings. Batch exports retain full ranges.
+- Restored documented 1 GiB Streamlit upload limit in `.streamlit/config.toml` (missing from the supplied v0.4.11 ZIP).
+
+## Checks
+
+`python -m pytest -q -rs`: 123 passed, 8 skipped (optional original experimental reference files unavailable in this environment). Python compilation passed. Streamlit was not installed in the build environment; interactive browser testing remains necessary. This application is an experimental research tool, not validated for GxP quantitative use.
+
+## GitHub
+
+The existing main branch was found at v0.4.2, not v0.4.11. The build container cannot resolve github.com and cannot directly push this local source archive. `publish_release.ps1` publishes a new non-force-pushed branch from current main with the complete updated application. Experimental reference CSV fixtures are omitted by default from the public publication; include them only after reviewing disclosure authorization. The local ZIP contains the original fixtures for testing. The script has not been executed against GitHub from this environment.

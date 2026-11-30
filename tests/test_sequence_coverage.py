@@ -96,8 +96,8 @@ def test_disulfide_complex_spans_two_chains_but_one_identification():
     assert len(r.peptides)==1
     assert len(r.segments)==2
     assert r.summary.covered_residues.tolist()==[3,3]
-    assert r.summary.allocated_ms_area.tolist()==[100.0,100.0]
-    assert r.summary.selected_ms_peak_area_pct.tolist()==[50.,50.]
+    assert r.summary.allocated_ms_area.tolist()==[200.0,0.0]
+    assert r.summary.selected_ms_peak_area_pct.tolist()==[100.,0.]
 
 
 def test_thresholds_and_zero_area_do_not_create_fake_coverage():

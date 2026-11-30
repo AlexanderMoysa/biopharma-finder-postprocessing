@@ -5,9 +5,8 @@ mapped peptide records from *one* RAW injection. Selection occurs upstream;
 this module NEVER consults additional/hidden or unselected components to fill
 coverage. Imported data may be used to construct the protein REFERENCE alone.
 
-Thermo BioPharma Finder's recovery, abundance (mol), and its signal-based color
-calibration are proprietary/processing-method dependent; this module exposes
-its own deterministic, explicitly labeled MS-area proxies instead.
+Coverage counts/areas are separate from the reconstructed peptide
+quantitation. Unsupported runs retain the explicitly labeled MS-area proxy.
 """
 from __future__ import annotations
 
@@ -44,6 +43,9 @@ class CoverageResult:
     residue_table: pd.DataFrame
     parameters: dict
     warnings: list[str]
+    quantitation: object | None = None
+    unidentified_count: int = 0
+    unidentified_area: float = 0.0
 
 
 def parse_peptide_regions(feature: str) -> list[tuple[int, int, int, str, str]]:
@@ -133,6 +135,16 @@ def reference_chains(experiment: str, source: pd.DataFrame, metadata: pd.DataFra
     return [by_number[i] for i in sorted(by_number)]
 
 
+# Names commonly used for digestion enzymes and auxiliary proteins. Unknown
+# names default to selected so a new target is never silently hidden.
+_AUXILIARY = re.compile(r"(?:^gluc(?:$|enzyme|protease|digest|contaminant)|^v8(?:$|protease)|glutamylendopeptidase|trypsin|chymotrypsin|^lysc(?:$|protease|enzyme)|^lysn(?:$|protease|enzyme)|^argc(?:$|protease|enzyme)|^aspn(?:$|protease|enzyme)|pepsin|papain|thermolysin|proteinasek|elastase|contaminant|keratin|hostcellprotein|^hcp(?:$|[0-9])|auxiliary|digestionenzyme)", re.I)
+
+
+def default_mapping_proteins(chains: Sequence[ProteinChain]) -> list[int]:
+    """Heuristic defaults only; the user can select any reference protein."""
+    return [c.number for c in chains if not _AUXILIARY.search(re.sub(r'[^a-z0-9]', '', c.name.casefold()))]
+
+
 def check_sequences(chains: Sequence[ProteinChain]) -> list[ProteinChain]:
     out = []
     for c in chains:
@@ -156,6 +168,7 @@ def calculate_coverage(
     maximum_peptide_mass_da: float = 0.0,
     minimum_relative_signal_pct: float = 0.0,
     minimum_overlap_signal_pct: float = 0.0,
+    selected_protein_numbers: Sequence[int] | None = None,
 ) -> CoverageResult:
     """Calculate residue coverage per RAW from ONLY selected component records.
 
@@ -170,7 +183,14 @@ def calculate_coverage(
              minimum_overlap_signal_pct=minimum_overlap_signal_pct)
     if any(float(v) < 0 for v in p.values()):
         raise ValueError('Coverage thresholds must be non-negative')
-    references = check_sequences(chains)
+    all_references = check_sequences(chains)
+    available_numbers = {c.number for c in all_references}
+    chosen = available_numbers if selected_protein_numbers is None else set(selected_protein_numbers)
+    if not chosen or not chosen <= available_numbers:
+        raise ValueError('Select at least one available protein to map')
+    references = [c for c in all_references if c.number in chosen]
+    p['selected_protein_numbers'] = ','.join(str(c.number) for c in references)
+    p['excluded_protein_numbers'] = ','.join(str(c.number) for c in all_references if c.number not in chosen)
     ids = selected_components['experiment'].astype(str) + ' / ' + selected_components['raw_file'].astype(str)
     rows = selected_components.loc[ids == run].copy()
     if rows.empty:
@@ -183,7 +203,7 @@ def calculate_coverage(
     else:
         experiment, raw_file = str(rows.iloc[0]['experiment']), str(rows.iloc[0]['raw_file'])
         preparation = str(rows.iloc[0]['preparation'])
-    cmap = {c.number: c for c in references}
+    cmap = {c.number: c for c in all_references}
     warnings = []
     for chain in references:
         if not chain.verified:
@@ -204,6 +224,8 @@ def calculate_coverage(
         if not regions:
             warnings.append(f'Cannot map unrecognized identification: {feature}')
             continue
+        if not any(index in chosen for index, *_ in regions):
+            continue  # deliberately excluded proteins are not mapping errors
         segments = []
         for index, start, end, first, last in regions:
             chain = cmap.get(index)
@@ -242,15 +264,22 @@ def calculate_coverage(
         if maximum_peptide_mass_da > 0 and (pd.isna(mass) or mass > maximum_peptide_mass_da):
             continue
         dominant = members.sort_values('ms_area', ascending=False,kind='stable').iloc[0]
+        # Keep all linked positions for validation, but project only the chosen
+        # chains into the map. The summary owner remains the original first ID.
+        owner = segments[0][0]
+        original_chain_count = len({index for index,_,_ in segments})
+        segments = [seg for seg in segments if seg[0] in chosen]
         chains_for_feature = sorted({index for index,_,_ in segments})
         peptides.append({
             'experiment':experiment,'raw_file':raw_file,'run':run,'preparation':preparation,
             'feature':feature, 'peptide_sequence':str(dominant['peptide_sequence']),
             'modification':str(dominant['modification']), 'id_type':'; '.join(sorted(set(members['id_type'].fillna('').astype(str)))),
-            'ms_area':total_area, 'rt_min':dominant['rt_min'], 'confidence_pct':conf,
+            'ms_area':total_area, 'rt_min':dominant['rt_min'],
+            'dominant_component_ms_area':float(dominant['ms_area']), 'representative_theoretical_mass_da':dominant.get('mono_mass_theo_da'), 'confidence_pct':conf,
             'mono_mass_da':mass, 'component_count':len(members),
             'chain_count':len(chains_for_feature), 'chain_numbers':','.join(map(str,chains_for_feature)),
-            'regions':segments,
+            'regions':segments, 'summary_owner_chain':owner,
+            'original_chain_count':original_chain_count, 'original_region_count':len(regions),
         })
     peak = max((rec['ms_area'] for rec in peptides),default=0.)
     for rec in peptides:
@@ -273,12 +302,13 @@ def calculate_coverage(
     assigned_area=defaultdict(float)
     assigned_peaks=defaultdict(int)
     for rec in peptides:
-        unique_chains={index for index,_,_ in rec['regions']}
-        # Allocate one detected component equally between involved chains.
-        # This is a defined proxy, NOT Thermo's response-normalized mol value.
-        for idx in unique_chains:
-            assigned_area[idx]+=rec['ms_area']/len(unique_chains)
-            assigned_peaks[idx]+=rec['component_count']
+        # Thermo summary parses the leading chain index (not each SS segment).
+        # Count and credit the entire selected feature once to that owner.
+        # Hidden owners are never reassigned to a visible partner.
+        owner=rec['summary_owner_chain']
+        if owner in chosen:
+            assigned_area[owner]+=rec['ms_area']
+            assigned_peaks[owner]+=rec['component_count']
         for idx,start,end in rec['regions']:
             covered[idx].update(range(start,end+1))
             segment_rows.append(dict(run=run,experiment=experiment,raw_file=raw_file,preparation=preparation,
@@ -286,7 +316,12 @@ def calculate_coverage(
                 peptide_sequence=rec['peptide_sequence'],modification=rec['modification'],
                 id_type=rec['id_type'],ms_area=rec['ms_area'],rt_min=rec['rt_min'],
                 confidence_pct=rec['confidence_pct'],relative_signal_pct=rec['relative_signal_pct'],
-                component_count=rec['component_count']))
+                component_count=rec['component_count'],dominant_component_ms_area=rec['dominant_component_ms_area'],
+                representative_theoretical_mass_da=rec['representative_theoretical_mass_da'],
+                summary_owner_chain=owner,original_region_count=rec['original_region_count']))
+    hidden_owner_area = sum(rec['ms_area'] for rec in peptides if rec['summary_owner_chain'] not in chosen)
+    if hidden_owner_area:
+        warnings.append('Linked peptides with an unselected summary owner retain coverage on selected partner regions, but their peak count and MS Area are excluded from the selected-protein summary (not reassigned).')
     total_mapped=sum(assigned_area.values())
     summary=[]
     residue_rows=[]
@@ -306,11 +341,35 @@ def calculate_coverage(
                         'abundance_mol_pct':float('nan'),
                         'reference_source':chain.source})
     report_cols = ['experiment','raw_file','run','preparation','feature','peptide_sequence','modification','id_type','ms_area',
-                   'rt_min','confidence_pct','mono_mass_da','component_count','chain_count','chain_numbers','relative_signal_pct']
+                   'rt_min','confidence_pct','mono_mass_da','component_count','chain_count','chain_numbers','relative_signal_pct','dominant_component_ms_area','representative_theoretical_mass_da','summary_owner_chain','original_chain_count','original_region_count']
     segcols=['run','experiment','raw_file','preparation','protein','chain_number','start','end','feature','peptide_sequence',
-             'modification','id_type','ms_area','rt_min','confidence_pct','relative_signal_pct','component_count']
-    return CoverageResult(run,experiment,raw_file,preparation,references,
+             'modification','id_type','ms_area','rt_min','confidence_pct','relative_signal_pct','component_count','dominant_component_ms_area','representative_theoretical_mass_da','summary_owner_chain','original_region_count']
+    report = CoverageResult(run,experiment,raw_file,preparation,references,
                           pd.DataFrame(summary),
                           pd.DataFrame([{k:v for k,v in rec.items() if k!='regions'} for rec in peptides],columns=report_cols),
                           pd.DataFrame(segment_rows,columns=segcols),
                           pd.DataFrame(residue_rows),p,warnings)
+
+    # Count only selected, positive-area unknowns, not excluded proteins.
+    unknown = rows.loc[~rows['identified'].fillna(False)].copy()
+    areas = pd.to_numeric(unknown['ms_area'], errors='coerce')
+    keep = areas.gt(0) & areas.ge(minimum_ms_area)
+    if minimum_confidence_pct > 0:
+        keep &= False
+    if maximum_peptide_mass_da > 0:
+        keep &= pd.to_numeric(unknown['mono_mass_da'], errors='coerce').le(maximum_peptide_mass_da)
+    report.unidentified_count = int(keep.sum())
+    report.unidentified_area = float(areas[keep].sum())
+    from bpf_postprocess.processing.bf_quantitation import reconstruct_quantitation
+    report.quantitation = reconstruct_quantitation(report)
+    q = report.quantitation
+    report.summary['abundance_mol_pct'] = report.summary.chain_number.map(q.abundance)
+    report.summary['quantitation_status'] = q.status
+    report.summary['abundance_score'] = report.summary.chain_number.map(q.chain_scores)
+    if q.available:
+        report.warnings.append('Research reconstruction: checked against four selections of one reduced insulin run and a separate 6 h reduced/non-reduced pair. Full linked area per interval occurrence; first-chain ownership for measured peak count/area. Primary abundance uses a 4000 Da representative-mass limit; ID mass fallback and remaining native filters/RT/layout are approximate. Not a calibrated molar measurement.')
+        if not q.abundance:
+            report.warnings.append('No eligible abundance candidates; molar abundance is unavailable.')
+    else:
+        report.warnings.append('BF quantitation unavailable: ' + q.status + '. Compact map uses MS Area proxy; abundance is N/A.')
+    return report

@@ -32,13 +32,17 @@ from bpf_postprocess.processing.modifications import modification_areas
 from bpf_postprocess.processing.relative_modifications import DEFAULT_PTMS, modification_fractions
 from bpf_postprocess.processing.unidentified import unidentified_summary
 from bpf_postprocess.ui.mapping_dialog import open_mapping_dialog
+from bpf_postprocess.ui.uv_mapping_dialog import open_uv_mapping_dialog
+from bpf_postprocess.ui.table_columns import show_table, edit_table
+from bpf_postprocess.ui.uv_import_panel import uv_import_panel
+from bpf_postprocess.ui.mapping_button import MAPPING_BUTTON_LABEL, mapping_button_css
 from bpf_postprocess.reports.exports import (
     csv_bytes, excel_bytes, static_bar_figure_bytes, heatmap_figure_bytes, simple_bar_figure_bytes,
 )
 
 st.set_page_config(page_title="BioPharma Finder Post-processing", layout="wide", page_icon="🧪")
 st.title("BioPharma Finder · Peptide Mapping")
-st.caption("Local analysis · multiple experiments and RAW runs · experimental PMF reader")
+st.caption("v0.4.12 · Local analysis · multiple experiments and RAW runs · experimental PMF reader")
 # Stable Streamlit-key CSS classes (not brittle internal DOM selectors).
 st.markdown("""<style>
 .st-key-peptide_comparison_panel, .st-key-multiplesample_comparison_panel {
@@ -47,6 +51,7 @@ st.markdown("""<style>
     padding: 18px 18px 12px 18px !important;
 }
 </style>""", unsafe_allow_html=True)
+st.markdown(mapping_button_css(), unsafe_allow_html=True)
 
 
 def downloads(table: pd.DataFrame, base: str, *, title: str | None = None) -> None:
@@ -84,8 +89,8 @@ def peptide_table_editor(table: pd.DataFrame, editor_id: str, *, height: int = 3
         str(st.session_state.get("peptide_select_version",0)) + "|" +
         "\x1f".join(labels.tolist())
     ).encode()).hexdigest()[:16]
-    editor = st.data_editor(
-        visible, hide_index=True, width="stretch", height=height,
+    editor = edit_table(
+        visible, table_id=f"peptides_{editor_id}", required=("Selected",), hide_index=True, width="stretch", height=height,
         disabled=[column for column in visible if column != "Selected"],
         column_config={"Selected": st.column_config.CheckboxColumn(
             "Use in analysis", required=True,
@@ -130,8 +135,8 @@ def unidentified_component_editor(source: pd.DataFrame) -> None:
         str(st.session_state.get("select_version",0)) + "|" +
         "\x1f".join(keys.tolist())
     ).encode()).hexdigest()[:16]
-    edit = st.data_editor(
-        grid, hide_index=True, width="stretch", height=340,
+    edit = edit_table(
+        grid, table_id="unidentified_editor", required=("Selected",), hide_index=True, width="stretch", height=340,
         disabled=[c for c in grid if c!="Selected"],
         column_config={"Selected":st.column_config.CheckboxColumn("Use in analysis",required=True)},
         key=f"unknown_component_editor_{signature}",
@@ -155,7 +160,8 @@ def unidentified_component_editor(source: pd.DataFrame) -> None:
         st.rerun()
 
 
-with st.expander("Import experiments", expanded="dataset" not in st.session_state):
+with st.expander("Import experiments · MS and UV data", expanded="dataset" not in st.session_state):
+    st.markdown("**1 · BioPharma Finder data**")
     uploaded = st.file_uploader("BioPharma Finder CSV, .resultsbpf or compact PMF ZIP",
                                 type=["csv", "resultsbpf", "zip"], accept_multiple_files=True,
                                 help="Upload BF CSV alone, PMF/resultsbpf alone, or BOTH matching files for one "
@@ -191,6 +197,9 @@ with st.expander("Import experiments", expanded="dataset" not in st.session_stat
             except Exception as exc:
                 st.error(f"Import failed: {exc}")
 
+    st.divider()
+    uv_import_panel(st.session_state.get("dataset"))
+
 if "dataset" not in st.session_state:
     st.write("Upload one or more experiments above. A BioPharma Finder file may contain several RAW runs.")
     st.stop()
@@ -203,8 +212,8 @@ for warning in dataset.warnings:
 with st.expander("1 · Experiment / RAW run labels", expanded=True):
     st.write("Assign **Sample**, **Group** (e.g. DS, DP, stressed, control), **Preparation** and **Replicate**. "
              "Use the same Sample ID for injections you intend to treat as technical replicates.")
-    edited_labels=st.data_editor(
-        st.session_state["run_labels"], hide_index=True, width="stretch",
+    edited_labels=edit_table(
+        st.session_state["run_labels"], table_id="run_labels", required=("experiment","raw_file"), hide_index=True, width="stretch",
         disabled=["experiment","raw_file"], key="run_editor",
         column_config={
             "experiment":st.column_config.TextColumn("Experiment"),
@@ -231,11 +240,11 @@ if raw["id_type"].eq(UNAVAILABLE_ID_TYPE).any():
     unavailable = int(raw["id_type"].eq(UNAVAILABLE_ID_TYPE).sum())
     st.warning(
         f"ID Type is unavailable for {unavailable:,} component-run records. "
-        "Native PMF/.resultsbpf ID Type is not yet decoded. For MS2/Full/NoID "
+        "Some native records have an unrecognized layout. For MS2/Full/NoID "
         "classification, import the original BioPharma Finder CSV export. "
         "Unavailable is not the same as NoID."
     )
-st.dataframe(make_runs(raw),hide_index=True,width="stretch")
+show_table(make_runs(raw), table_id="runs",hide_index=True,width="stretch")
 with st.expander("Download RAW run overview"):
     downloads(make_runs(raw),"run_overview")
 
@@ -248,6 +257,7 @@ run_pairs=raw[["experiment","raw_file"]].drop_duplicates().copy()
 run_pairs["label"]=run_pairs["experiment"]+" / "+run_pairs["raw_file"]
 run_choices=run_pairs["label"].tolist()
 chosen_runs=st.sidebar.multiselect("RAW runs",run_choices,default=run_choices)
+id_filter_source=raw
 raw=raw[(raw["experiment"]+" / "+raw["raw_file"]).isin(chosen_runs)].copy()
 which_id=st.sidebar.radio("Identification",["All","Identified","Unidentified"])
 peptide_q=st.sidebar.text_input("Peptide sequence / identification contains")
@@ -255,21 +265,15 @@ mod_q=st.sidebar.text_input("Modification contains")
 min_conf=st.sidebar.slider("Minimum confidence (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,
                            help="At 0 no confidence filter. Above 0, unidentified and missing-confidence records are excluded.")
 min_area=st.sidebar.number_input("Minimum MS Area",min_value=0.0,value=0.0)
-raw_id_types=displayed_id_types(raw["id_type"])
-options=sorted(raw_id_types.unique().tolist())
-selected_id_types=st.sidebar.multiselect(
-    "ID Type (per RAW)", options, default=options,
-    key=f"id_type_filter_{st.session_state.get('comparison_session_epoch',0)}",
-    help="The per-RAW BioPharma Finder ID Type (MS2 / Full / NoID). "
-         "The global 'Both' flag is retained separately. PMF reader cannot yet decode this field; "
-         "Unavailable is not NoID. All types are included by default.",
-)
-if UNAVAILABLE_ID_TYPE in options:
-    st.sidebar.caption("Some imported PMF records have ID Type unavailable. "
-                       "They are not automatically classified as NoID.")
+# Stable independent selectors: preserve unavailable and unexpected source categories.
+from bpf_postprocess.ui.id_filters import id_type_selector
+selected_id_types = id_type_selector(id_filter_source, "id_type", "ID Type (per RAW)", ["Full", "MS2", "NoID"])
+selected_id_types_overall = id_type_selector(id_filter_source, "id_type_overall", "ID Type (overall BF experiment)", ["Full", "MS2", "Both", "NoID"])
+if UNAVAILABLE_ID_TYPE in selected_id_types or UNAVAILABLE_ID_TYPE in selected_id_types_overall:
+    st.sidebar.caption("Unavailable is not NoID; missing source values are kept separately.")
 filtered=filter_components(raw,samples=selected_samples,preparations=selected_preps, identified=which_id,
                            peptide_query=peptide_q,modification_query=mod_q,min_area=min_area,
-                           min_confidence_pct=min_conf,id_types=selected_id_types).reset_index(drop=True)
+                           min_confidence_pct=min_conf,id_types=selected_id_types,id_types_overall=selected_id_types_overall).reset_index(drop=True)
 
 st.subheader("2 · Component explorer")
 excluded=st.session_state.setdefault("excluded_component_keys",set())
@@ -293,13 +297,13 @@ preferred_cols = [
     "identified", "id_type", "id_type_overall", "confidence_pct", "best_asr",
     "peptide_sequence", "modification", "site", "positions", "protein", "identification",
     "ms_area", "rt_min", "mz", "charge", "mono_mass_da", "avg_mass_da", "mono_mass_theo_da",
-    "delta_ppm", "missed_cleavages", "integration_type", "bf_ratio_label", "bf_ratio",
+    "delta_ppm", "missed_cleavages", "asr", "rt_start_min", "rt_stop_min", "integration_type", "bf_ratio_label", "bf_ratio",
     "bf_max_condition", "bf_min_condition", "bf_max_ms_area", "bf_avg_ms_area_condition",
     "bf_cv_pct_condition", "comment", "bf_csv_source_file"
 ]
 selectable=selectable[[c for c in preferred_cols if c in selectable.columns] +
                       [c for c in selectable.columns if c not in preferred_cols]]
-editor=st.data_editor(selectable,hide_index=True,width="stretch",height=390,
+editor=edit_table(selectable,table_id="component_explorer",required=("Selected",),hide_index=True,width="stretch",height=390,
                       disabled=[c for c in selectable.columns if c!="Selected"],
                       column_config={"Selected":st.column_config.CheckboxColumn("Use in analysis",required=True)},
                       key=f"components_{signature}")
@@ -336,7 +340,7 @@ if source_csv_tables:
         original_bf = source_csv_tables[source_exp]
         st.caption(f"Original export: {len(original_bf):,} component rows × "
                    f"{len(original_bf.columns)} source columns")
-        st.dataframe(original_bf, hide_index=True, width="stretch", height=350)
+        show_table(original_bf, table_id="source_audit", hide_index=True, width="stretch", height=350)
         downloads(original_bf, "original_bf_csv_view", title="Original BF CSV")
 
 # Component Explorer selection and peptide-level exclusion are separate.
@@ -394,7 +398,7 @@ with st.expander("3 · Choose RAW files for peptide comparison", expanded=True):
         if not comparison_targets:
             st.info("Choose at least one comparison RAW file for fold-change tables and heatmaps.")
         selected_run_ids = [comparison_reference, *comparison_targets]
-        st.dataframe(comparison_catalog.loc[comparison_catalog["run"].isin(selected_run_ids)],
+        show_table(comparison_catalog.loc[comparison_catalog["run"].isin(selected_run_ids)], table_id="comparison_runs",
                      width="stretch", hide_index=True)
         # Select run scope BEFORE peptide exclusion. Even if all identified
         # features in a RAW are unchecked, keep the RAW available for reselecting.
@@ -435,12 +439,15 @@ with peptide_tab:
         downloads(comparison_wide, "comparison_annotated_matrix", title="Annotated comparison")
         st.caption("Mapping reads only the **applied** peptide checkboxes, component selection and "
                    "filters. Click Apply peptide selection first if you have just changed any checkboxes.")
-        if st.button("🧬 Mapping · selected peptides", key="mapping_open_peptide_comparison",
+        if st.button(MAPPING_BUTTON_LABEL, key="mapping_open_peptide_comparison",
                      disabled=comparison_catalog.empty):
             open_mapping_dialog(analysis_selected, dataset.data, dataset.experiments, comparison_catalog["run"].tolist())
+        if st.button("Merging UV and MS data", key="uv_mapping_open_peptide_comparison",
+                     disabled=comparison_catalog.empty):
+            open_uv_mapping_dialog(analysis_selected, comparison_catalog, dataset)
     st.write("**Every individual identified component**, including ID Type (RAW and overall), RT, sequence, "
              "modification, site, confidence, charge, m/z and source run.")
-    st.dataframe(comparison_details, width="stretch", hide_index=True, height=320)
+    show_table(comparison_details, table_id="comparison_details", width="stretch", hide_index=True, height=320)
     downloads(comparison_details, "comparison_all_peptide_components", title="Individual components")
     if not comparison_areas.empty:
         features = sorted(comparison_areas["feature"].dropna().unique().tolist())
@@ -478,13 +485,16 @@ with comparison_tab:
         downloads(comparison_labeled, "reference_comparison_by_raw", title="RAW-labeled comparison")
         st.caption("Maps use **only applied selections** and build one protein coverage map "
                    "per chosen RAW. No unselected peptides contribute.")
-        if st.button("🧬 Mapping · selected peptides", key="mapping_open_multi_sample",
+        if st.button(MAPPING_BUTTON_LABEL, key="mapping_open_multi_sample",
                      disabled=comparison_catalog.empty):
             open_mapping_dialog(analysis_selected, dataset.data, dataset.experiments, comparison_catalog["run"].tolist())
+        if st.button("Merging UV and MS data", key="uv_mapping_open_multi_sample",
+                     disabled=comparison_catalog.empty):
+            open_uv_mapping_dialog(analysis_selected, comparison_catalog, dataset)
     with st.expander("Detailed long-format table (one peptide × comparison RAW)"):
         st.caption("The reference_run and comparison_run columns explicitly identify both files "
                    "for every row; useful for sorting, statistics and software import.")
-        st.dataframe(comparison_summary, width="stretch", hide_index=True, height=320)
+        show_table(comparison_summary, table_id="comparison_summary", width="stretch", hide_index=True, height=320)
         downloads(comparison_summary, "selected_reference_comparison", title="Long reference comparison")
     columns = [c for c in comparison_matrix.columns if c != "feature"]
     if not comparison_matrix.empty and len(columns) >= 2:
@@ -514,7 +524,7 @@ with comparison_tab:
                         format_func=lambda x: "Sample ID" if x == "sample" else "Group (DS/DP/stressed/control)",
                         horizontal=True)
     stats = replicate_statistics(comparison_data, by=group_by)
-    st.dataframe(stats, width="stretch", hide_index=True, height=300)
+    show_table(stats, table_id="replicate_statistics", width="stretch", hide_index=True, height=300)
     downloads(stats, "selected_replicate_stats", title="Replicate statistics")
     if not comparison_areas.empty:
         chosen_feature = st.selectbox("Peptide for grouped comparison",
@@ -540,7 +550,7 @@ with mod_tab:
              "relative-fraction calculations across all RAW runs.")
     peptide_table_editor(peptide_candidates,"modifications",height=330)
     st.write("**Modification MS Area summary (selected peptides)** — ID types are aggregated per RAW.")
-    st.dataframe(mods,width="stretch",hide_index=True,height=270)
+    show_table(mods, table_id="modifications",width="stretch",hide_index=True,height=270)
     downloads(mods,"modification_areas",title="Modification areas")
     st.divider()
     st.write("**Relative modified-peptide MS Area (%)** — comparison of selected PTMs against unmodified "
@@ -550,7 +560,7 @@ with mod_tab:
     targets=st.multiselect("PTM labels to include in denominator and show as modified",
                            possible,default=[x for x in DEFAULT_PTMS if x in possible])
     fractions=modification_fractions(analysis_selected,targets)
-    st.dataframe(fractions,width="stretch",hide_index=True,height=280)
+    show_table(fractions, table_id="modification_fractions",width="stretch",hide_index=True,height=280)
     downloads(fractions,"relative_modification_ms_area",title="Relative modification")
     st.caption("If no unmodified reference identification exists for a backbone/run, the percentage is blank; "
                "a missing peptide is not assigned 0% or 100% occupancy.")
@@ -591,7 +601,7 @@ with unknown_tab:
              "**individually** (experiment + RAW + component number), not by peptide ID.")
     unidentified_component_editor(filtered)
     st.write("**Selected unidentified component summary** — NoID for CSV, Unavailable for undecoded PMF.")
-    st.dataframe(unknown,width="stretch",hide_index=True)
+    show_table(unknown, table_id="unknown_summary",width="stretch",hide_index=True)
     downloads(unknown,"unidentified_summary",title="Unknown summary")
     unknown_rows=analysis_selected.loc[~analysis_selected["identified"]].copy()
     downloads(unknown_rows,"unidentified_components",title="Selected unknown components")
@@ -601,7 +611,7 @@ with report_tab:
              "changes made here apply to all analytical tabs and the report.")
     peptide_table_editor(peptide_candidates,"export_report",height=310)
     st.write("**ID Type distribution** (selected component records; filterable with Confidence and MS Area).")
-    st.dataframe(id_type_summary(analysis_selected), width="stretch", hide_index=True, height=220)
+    show_table(id_type_summary(analysis_selected), table_id="id_summary", width="stretch", hide_index=True, height=220)
     downloads(id_type_summary(analysis_selected), "id_type_summary", title="ID Type summary")
     st.write("Export selected component data and derived tables as one Excel workbook. "
              "When CSV exports were uploaded, the workbook also contains all original "

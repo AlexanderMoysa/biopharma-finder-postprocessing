@@ -8,6 +8,7 @@ def filter_components(
     frame: pd.DataFrame, *, samples: list[str] | None = None,
     raw_files: list[str] | None = None, preparations: list[str] | None = None,
     id_types: list[str] | None = None,
+    id_types_overall: list[str] | None = None,
     identified: str = "All", peptide_query: str = "", modification_query: str = "",
     min_area: float = 0, min_confidence_pct: float = 0,
 ) -> pd.DataFrame:
@@ -20,6 +21,9 @@ def filter_components(
         data = data[data["preparation"].isin(preparations)]
     if id_types is not None:
         data = data[displayed_id_types(data["id_type"]).isin(id_types)]
+    if id_types_overall is not None:
+        overall = data.get("id_type_overall", pd.Series("", index=data.index, dtype=object))
+        data = data[displayed_id_types(overall).isin(id_types_overall)]
     if identified == "Identified":
         data = data[data["identified"]]
     if identified == "Unidentified":

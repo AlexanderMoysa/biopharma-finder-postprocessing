@@ -16,7 +16,7 @@ CSV_METADATA_FIELDS = [
     "peptide_sequence", "modification", "site", "positions", "protein",
     "delta_ppm", "delta_ppm_overall", "id_type", "id_type_overall", "integration_type",
     "level", "best_asr", "avg_mass_da", "mono_mass_theo_da",
-    "missed_cleavages", "bf_ratio_label", "bf_ratio", "bf_max_condition",
+    "missed_cleavages", "theoretical_mass_origin", "missed_cleavages_origin", "id_type_origin", "delta_ppm_origin", "best_asr_origin", "bf_ratio_label", "bf_ratio", "bf_max_condition",
     "bf_min_condition", "bf_max_ms_area", "bf_avg_ms_area_condition",
     "bf_cv_pct_condition", "comment", "bf_csv_source_file",
 ]

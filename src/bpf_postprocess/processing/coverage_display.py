@@ -68,3 +68,10 @@ def compact_coverage_segments(segments: pd.DataFrame) -> pd.DataFrame:
     )
     return data[BASE_COLUMNS].sort_values(
         ["chain_number", "start", "end"], kind="stable").reset_index(drop=True)
+
+
+def display_regions(report):
+    """Select reconstructed eligible regions, or a clearly labeled legacy proxy."""
+    if report.quantitation is not None and report.quantitation.available:
+        return report.quantitation.regions.copy()
+    return compact_coverage_segments(report.segments)

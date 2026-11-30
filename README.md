@@ -1,6 +1,14 @@
 # BioPharma Finder Post-processing
 
-**Version 0.4.2** — fixes missing BioPharma Finder CSV metadata. Import a matching PMF/.resultsbpf **together with** its original CSV: strict component, identification and signal checks prevent double-counting, preserve precise PMF measurements, and enrich ID Type (`Full` / `MS2` / `NoID`; overall `Both`), Δ ppm, Site, Best ASR, theoretical/average masses, missed cleavages, integration metadata and BF condition fields. The **entire original 43-column CSV** is retained in separate audit sheets and downloads. The selected-only per-RAW Mapping workflow from v0.4.0 is unchanged.
+**Version 0.4.12** — independent per-RAW and overall ID filters, expandable tables/chromatograms, manual RT and intensity limits, common-axis UV overlay, and RT/peptide labels in separate vertical lanes. Display settings do not alter mapping or calculations.
+
+**Version 0.4.11** — selected-peptide UV–MS mapping dialog, per-peak summary and detailed component associations, unassigned MS audit, annotated UV chromatograms, UV peak exclusions and recalculated area, statistics, reference-based multi-sample UV comparison, CSV/Excel/figure/batch exports. See [UV–MS mapping](docs/UV_MS_MAPPING.md). Existing BF Mapping quantitation and alignment are unchanged.
+
+**Version 0.4.10** — automatic UV–MS constant RT offset estimation, editable per-RAW delay, overlay, manual landmark selection and confirmation, and CSV audit. See [UV–MS alignment](docs/UV_MS_ALIGNMENT.md) and [UV data collection](docs/UV_DATA_COLLECTION.md). Existing BF Mapping quantitation is unchanged.
+
+**Version 0.4.7** — unified Reduced/Non-reduced BF-style Recovery and Abundance reconstruction, including residual disulfides and repeated linked intervals. Matches displayed Thermo abundance for four selection scenarios of the original Reduced run and both RAWs of the separate 6 h experiment. Includes qualitative combined coverage. See [quantitation notes](docs/BF_STYLE_MAPPING.md).
+
+**Retained from 0.4.1–0.4.2:** fixes missing BioPharma Finder CSV metadata. Import a matching PMF/.resultsbpf **together with** its original CSV: strict component, identification and signal checks prevent double-counting, preserve precise PMF measurements, and enrich ID Type (`Full` / `MS2` / `NoID`; overall `Both`), Δ ppm, Site, Best ASR, theoretical/average masses, missed cleavages, integration metadata and BF condition fields. The **entire original 43-column CSV** is retained in separate audit sheets and downloads. The selected-only per-RAW Mapping workflow from v0.4.0 is unchanged.
 
 A modular, **local web application** for Thermo BioPharma Finder peptide mapping results. Import multiple peptide `.resultsbpf` archives (or compact PMF ZIPs or original BF CSV exports), retain **each RAW run separately**, filter identified and unidentified components, compare peptide areas, and export tables and figures.
 
@@ -25,13 +33,13 @@ If `py -3.13` is not available, use `python -m venv .venv` instead. The app will
 - **Compact PMF ZIP**: `ExperimentSummary.json` + `.pmf`, useful for testing without Thermo RAW data.
 - **Original BF `.csv`**: supports *multiple* `MS Area:<raw>.raw` columns; other run-specific fields are normalized into individual rows. CSV provides direct `Mod`, `Site`, `Positions`, `Peptide Sequence`. In v0.3.0 the PMF importer reconstructs the peptide sequence, positions, chain name, and modification labels from the ID annotation and the embedded protein sequences. These were checked against the 4197 CSV (234/234 matched for sequence and Mod). **Disulfide connectivity and all site annotations cannot be reliably recovered from the ID string** and may remain blank; prefer CSV for complete native site assignments.
 
-**BF source fidelity (v0.4.1):** BioPharma Finder CSV has both experiment-wide `ID Type` (`Both` possible) and independent `ID Type:<RAW>` (`Full`, `MS2`, `NoID`). `∆ ppm:<RAW>` also differs by injection. Both fields are preserved separately. When only a PMF/`.resultsbpf` is imported, the native binary reader cannot yet decode these values; `Unavailable (not decoded)` is **not** `NoID`. To recover the actual fields, upload the experiment's **matching CSV at the same time as its PMF**. Alternatively import CSV alone. The app validates keys, exact ID text, and numerical agreement before merging the two files, preserves PMF measurement precision, and rejects mismatched/duplicate sources instead of guessing. Filename copies such as `4197_combined(1).csv` are recognized as the original experiment name.
+**BF source fidelity (v0.4.1):** BioPharma Finder CSV has both experiment-wide `ID Type` (`Both` possible) and independent `ID Type:<RAW>` (`Full`, `MS2`, `NoID`). `∆ ppm:<RAW>` also differs by injection. Both fields are preserved separately. As of v0.4.8, validated PMF layouts expose run-specific ID Type and derived ppm values; exact native theoretical mass and original BF ppm remain unconfirmed. `Unavailable (not decoded)` is **not** `NoID`. To recover original BF metadata not yet decoded, upload the experiment's **matching CSV at the same time as its PMF**. Alternatively import CSV alone. The app validates keys, exact ID text, and numerical agreement before merging the two files, preserves PMF measurement precision, and rejects mismatched/duplicate sources instead of guessing. Filename copies such as `4197_combined(1).csv` are recognized as the original experiment name.
 
 **Original source audit:** Each original BF CSV table is retained with all column names and cell text unchanged, including dynamic condition-specific Ratio, Max/Min Cond., Avg MS Area and `%CV`. View/download it under **Original BioPharma Finder CSV · all source columns (audit)** and in the full report workbook's `BF_<experiment>` sheets. These original-source sheets are intentionally unfiltered; analytical selections are reflected only in derived sheets. See [source-column mapping and safety notes](docs/BF_CSV_FIELDS.md).
 
 A single experiment can contain many RAW runs (for example, reduced and non-reduced injections). The interface initially infers `Reduced` only when explicitly indicated by filename; set the other preparation labels manually in the editable RAW run table.
 
-## Modules / pages (v0.4.2)
+## Modules / pages (v0.4.7)
 
 - **ID Type filter and displays (v0.3.3)**: Sidebar multiselect `ID Type (per RAW)` defaults to **all** categories and combines with Confidence (%) and Minimum MS Area. Component Explorer shows `id_type` and `id_type_overall`; peptide and multi-sample comparisons show ID Type for every RAW, preserving multiple different types as an explicit list where peptide components are summed. Modifications, relative PTM area fractions, unknown-component summaries and Excel exports retain the corresponding types. Export Report includes an `IDTypeSummary` sheet.
 - **Component Explorer**: shows BF `ID Type` (per RAW and overall), run-specific Δ ppm, Best ASR, theoretical/average mass, missed cleavages, BF ratio/conditions, average area and %CV, integration type and comments when CSV is supplied. All rows start checked; uncheck individual component/RUN records and click **Apply selection** to exclude them from downstream analysis. Selection persists across filters. Select/Deselect All visible controls are provided. Set a minimum `confidence_pct` in the sidebar. A positive threshold excludes missing-confidence/unidentified records.
@@ -51,11 +59,11 @@ For component equivalence between experiments, peptide comparisons use an exact 
 
 ## Sequence Coverage Map — selected peptides ONLY (v0.4.0)
 
-The **Peptide comparison** and **Multi-sample** checkbox areas now have a green rounded border. Under each highlighted table, click **🧬 Mapping · selected peptides** to open a separate modal. **First click Apply peptide selection** after unchecking peptides. The map is built independently for each RAW in the global filter scope, including Reduced and Non-reduced RAWs, using only **applied** component-level and peptide-level selections. An unselected peptide is never reintroduced, even if it was present in the original BF export. An empty selection yields 0% coverage.
+The **Peptide comparison** and **Multi-sample** checkbox areas now have a green rounded border. Under each highlighted table, click **Mapping · selected peptides** to open a separate modal. **First click Apply peptide selection** after unchecking peptides. The map is built independently for each RAW in the global filter scope, including Reduced and Non-reduced RAWs, using only **applied** component-level and peptide-level selections. An unselected peptide is never reintroduced, even if it was present in the original BF export. An empty selection yields 0% coverage.
 
 The map shows the complete protein/chains, numbered amino acids, color-coded overlapping peptide bars and RT labels, per-chain sequence coverage percentages, selected component peak/area summary, and exports in **PNG / SVG / PDF / CSV / XLSX**. A ZIP can export separate maps/results for multiple filtered RAWs. PMF provides full reference sequences; original CSV can seed reference sequences from positional peptide identifications, but the user must verify inferred sequence completeness. This inferred reference *does not supply* coverage evidence.
 
-**Not Thermo-equivalent**: color thresholds and area shares are explicitly defined MS-signal proxies, not Thermo's recovery or calibrated molar abundance. Molar abundance is left as N/A; no undocumented occupancy/quantitation is guessed. See [complete mapping design, calculations, limitations and Thermo documentation](docs/SEQUENCE_COVERAGE.md).
+**Scope of quantitation:** compact mode uses reconstructed Recovery and Abundance for verified, single-region Reduced runs and experimentally for supported Non-reduced disulfide-linked runs. Unsupported or unverified runs retain a labeled MS-area proxy and N/A abundance. This is not validated as a general Thermo-equivalent or calibrated molar quantitation method. See [complete mapping design, calculations, limitations and Thermo documentation](docs/SEQUENCE_COVERAGE.md).
 
 ## Updating a downloaded ZIP project
 
@@ -109,28 +117,81 @@ preparations. The original long-form detailed comparison remains available in
 a collapsible section and both forms are included in Excel/CSV exports.
 Missing peptide signals remain blank (NaN), not assumed to be zero.
 
-## BF-style compact coverage (v0.4.2)
+## BF-style compact coverage (v0.4.7)
 
 Open **Mapping · selected peptides** and choose **BF-style compact** (default) or
-**Detailed**. Both modes use only the user-applied peptide/component selection
-for the selected RAW; Reduced and Non-reduced injections are never mixed.
+**Detailed**. Apply component and peptide selections first. Set Preparation to Reduced or Non-reduced
+and verify the full reference sequences. To compare against a BF User Defined map,
+set the additional mapping filters to zero. The existing optional signal/overlap
+filters are still legacy MS-area proxies, not BF Recovery thresholds.
 
-- **Compact:** one bar for each chain and contiguous AA interval, with the RT
-  of its highest-area selected identification. Different adducts, modifications
-  and charge states at the same interval are grouped for *display only*.
-  Numeric coverage, peptide counts and areas still use all selected components.
-- **Detailed:** a bar for each separate selected identification as before.
-- **Approximate color proxy:** total MS Area of selected features covering the
-  same (chain,start,end) interval divided by the largest interval area in that
-  same chain. This reproduces several major red/orange/green/blue color classes
-  seen in BF 4197 reduced reference screenshots but is **not** proven to be
-  Thermo's Peptide Recovery. Original BF recovery and molar abundance formulas
-  are unavailable from the supplied frontend assemblies.
-- Both views export PNG/SVG/PDF, plus CSV and Excel (including `BFStyleRegions`).
-  Batch ZIP contains both styles for each chosen RAW.
+- **Compact:** eligible signals grouped by chain and interval; color is the
+  regional signal divided by its chain's self-weighted mean, times 100.
+  RT uses the strongest eligible individual component. Lane order prioritizes
+  leftmost positions and longest intervals at each start. Ten recovery color bins.
+- **Abundance (mol):** top-K eligible regional signals (K = min(8, 2 + floor(L/150))),
+  primary selection length >5 or full-chain span and representative mass <4000 Da,
+  fallback length >=5 and map maximum mass (12000 Da when disabled); mean of chosen
+  signals normalized across chains. Full linked-complex area is credited per mapped
+  interval occurrence, including repeats in homodimers. Quantitation is supported
+  for explicit SS identifications regardless of Reduced/Non-reduced label.
+  Matches four earlier Reduced selection scenarios and the 6 h pair to displayed precision;
+  remains a research reconstruction, not a calibrated molar measurement.
+- **Proteins to map:** Select all / Select targets / Clear. Recognized digestion enzymes
+  and auxiliary protein names (including GluC) default to excluded; unknown names are
+  retained. Protein numbers remain original BF indices. Protein selection is local to mapping.
+- **Summary:** credit each component once to the first chain in its BF identification,
+  including disulfide-linked components. Full selected-partner regional signals remain
+  available for Coverage, Recovery and experimental Abundance. Unselected owners are
+  excluded from the summary rather than reassigned. Percentages use selected owners only.
+- **Detailed:** all selected mapped identifications with the legacy area color proxy.
+  Counts, areas and sequence coverage continue to use all selected mapped components.
+- **Exports:** ProteinCoverage, BFStyleRegions, BFQuantitationAudit, MappedPeptides,
+  MappedSegments, Residues, Parameters and Warnings. Both plot styles are exported
+  in batch ZIP. Excluded adducts remain in the original detailed component data.
+- **Fallback:** N/A Abundance and clearly marked area-proxy colors for ambiguous or
+  unsupported linked assignments, unverified references or absent eligible signal.
+  Summary counts/areas use first-chain ownership.
+  General Non-reduced Abundance and exact numeric Recovery across other samples remain unvalidated. The two technical figure
+  footnotes are removed; details remain in Excel and UI.
 
-The supplied `ProteinSequenceMap.htm` describes sequence highlighting, not the
-coverage/recovery computation. `PeptideMapping.Shared.dll` contains map UI names
-and adapters; `PeptideMapping.Algorithm.Parts.dll` includes example coverage
-HTML, but the underlying calculation appears to be invoked through a separate
-service. No Thermo executable code or proprietary templates are included here.
+No Thermo DLLs, binaries or decompiled source are included. See
+[validation and limitations](docs/BF_STYLE_MAPPING.md).
+
+### v0.4.6 — presentation-only update
+
+- Both Mapping buttons have a locally drawn protein-ribbon icon instead of the DNA emoji.
+- The exported map and its preview omit technical algorithm subtitles and footnotes.
+- Reconstructed Recovery maps use the BF legend title, one-decimal thresholds and
+  good / fair / poor group labels (3 / 3 / 4 bins). Detailed and unsupported maps
+  explicitly identify relative MS-area colors rather than claiming BF Recovery.
+- Quantitation, selection, lane placement, all summary values and audit exports are unchanged.
+  Non-reduced Abundance remains experimental; technical status is retained in the UI and Excel.
+
+### v0.4.7 — quantitative update
+
+- Removed the preparation-dependent rejection of explicit disulfide-linked IDs.
+- Primary abundance candidate limit: representative mass strictly below 4000 Da.
+  The native field is interpreted as theoretical mass; when unavailable, use the mass in the ID.
+  This does not remove intact complexes from Recovery or measured summary.
+- Count repeated linked interval occurrences in regional signals, but count measured peaks/area once.
+- Added separate qualitative combined coverage for selected RAWs of one experiment; no pooling of quantitative measurements.
+- Private 6 h workbook-derived regression fixture: 71 non-reduced and 79 reduced positive-area component records.
+  Do not publish private fixtures in the public repository.
+- Previous v0.4.6 presentation retained.
+
+
+### v0.4.8 — native peptide metadata and table controls
+
+- All tables have a `Displayed columns` popover, with all columns initially visible. Column selection does not modify any calculations or full exports. Selection checkboxes and RAW keys needed for editing stay visible.
+- BF-style Mapping summary uses exact BF column titles, single-decimal peak area and coverage, four significant digits for abundance, and an actual selected Unidentified row. The numeric `ProteinCoverage` audit is retained; the formatted `BFStyleSummary` is added to Mapping Excel/CSV.
+- Native PMF: decoded average experimental mass, run ASR and RT bounds. ID Type and Best ASR reconstructed from validated run fields. Calculated theoretical monoisotopic mass, ppm and missed cleavage counts have explicit origin columns; unsupported cases remain missing. Candidate disulfide sites are not confirmed connectivity. No date fields added.
+- Continue to validate original BF CSV annotations, especially integration type and exact site, for regulated use. See [native import notes](docs/NATIVE_PMF_FIELDS.md).
+
+### v0.4.9 — UV data collection
+
+- Independent multi-file uploaders for UV integration (.xls/.xlsx) and UV trace (.txt).
+- Internal injection names, full-precision values, and one-to-one MS RAW matching.
+- Missing/ambiguous/conflicting inputs are visible; manual matching is supported.
+- Raw UV chromatogram preview, selectable table columns, and full CSV export.
+- No delay estimation or peptide assignment yet.
