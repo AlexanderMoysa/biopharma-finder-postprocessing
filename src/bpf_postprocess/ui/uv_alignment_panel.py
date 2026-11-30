@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import math
 import pandas as pd
+import numpy as np
 import streamlit as st
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
@@ -111,9 +112,14 @@ def alignment_panel(dataset, matched, integration, traces):
     if trace is not None: fig.add_trace(go.Scattergl(x=trace.data.time_min,y=trace.data.signal_mau,mode='lines',name='UV (mAU)',line={'color':'#28669b'}),secondary_y=False)
     if integ is not None:
         for p in integ.data.itertuples(): fig.add_vrect(x0=p.rt_start_min,x1=p.rt_stop_min,opacity=.10,line_width=0,fillcolor='gray')
-        fig.add_trace(go.Scatter(x=integ.data.rt_min,y=integ.data.height_mau,mode='markers',name='Integration apex / height',marker={'symbol':'diamond','color':'#777777'}),secondary_y=False)
+        apex_y=np.interp(integ.data.rt_min,trace.data.time_min,trace.data.signal_mau) if trace is not None else integ.data.height_mau
+        fig.add_trace(go.Scatter(x=integ.data.rt_min,y=apex_y,customdata=integ.data.height_mau,mode='markers',name='UV integration apex',marker={'symbol':'diamond','color':'#777777'},hovertemplate='RT %{x:.4f} min<br>UV signal %{y:.4g} mAU<br>Integrated height %{customdata:.4g} mAU<extra></extra>'),secondary_y=False)
     g=res.ms_groups
-    add_ms_group_markers(fig,g,delay)
+    a,b=st.columns(2)
+    original=a.checkbox('Show original MS groups',value=True,key='uv_al_original_'+choice)
+    corrected=b.checkbox('Show corrected MS groups',value=True,key='uv_al_corrected_'+choice)
+    add_ms_group_markers(fig,g,delay,show_original=original,show_corrected=corrected)
+    st.caption('MS group RT = apex of highest-area component; MS group area = sum of component MS Areas. Markers use the right axis, not UV absorbance.')
     fig.update_xaxes(title='Retention time (min)'); fig.update_yaxes(title='UV signal / peak height (mAU)',secondary_y=False); fig.update_yaxes(title='MS group area (not TIC)',secondary_y=True)
     fig.update_layout(height=510,hovermode='closest',title=r.raw_file,legend={'orientation':'h'},uirevision=choice)
     from bpf_postprocess.ui.chromatogram_view import chromatogram_view
@@ -121,7 +127,7 @@ def alignment_panel(dataset, matched, integration, traces):
     xs=[v for tr in fig.data for v in tr.x]; ys=[v for tr in fig.data if tr.yaxis!='y2' for v in tr.y]
     ms_ys=[v for tr in fig.data if tr.yaxis=='y2' for v in tr.y]
     xd,yd=data_range(xs),data_range(ys)
-    labels=[{'rt':p.rt_min,'y':p.height_mau,'label':f'UV peak {p.peak_no}','rt_only':True} for p in integ.data.itertuples()] if integ is not None else []
+    labels=[{'rt':rt,'y':y,'rt_only':True} for rt,y in zip(integ.data.rt_min,apex_y)] if integ is not None else []
     chromatogram_view('uv_al_overlay_'+scope+choice,xd,yd,lambda x,y:add_peak_labels(fig,labels,x or xd,y,native_auto_x=x is None,native_auto_y=y is None),
                       secondary_defaults=data_range(ms_ys) if ms_ys else None)
     if delay is None: st.info('Enter or calculate a delay to review corrected MS times.'); return

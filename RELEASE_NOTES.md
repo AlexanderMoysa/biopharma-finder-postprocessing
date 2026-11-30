@@ -1,3 +1,7 @@
+# v0.4.16 — MS association and chromatogram readability
+
+Selected-only MS group and component audits; group gap is configurable, mixed groups distinct, positive finite MS Area counted once per component (including missing RT), no alignment threshold. Peptide keys beneath the UV trace in interactive and static figures; RT labels without leader lines; alignment UV markers use measured trace signal, and automatic MS axis zero aligns with UV zero when visible. Native fullscreen retained; scoped wide dialog styling requires browser verification.
+
 # v0.4.15 — native fullscreen and alignment markers
 
 Remove custom fullscreen checkbox and CSS. Use native table/Plotly fullscreen. Restore v0.4.11 automatic axis scaling in RT alignment; original MS markers use original RT, corrected markers use RT minus delay, both on MS group area axis. Explicit blue crosses and red filled circles. No additional markers on plain UV preview. Manual ranges and RT annotations retained.

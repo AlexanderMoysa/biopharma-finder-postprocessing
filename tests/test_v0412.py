@@ -44,9 +44,9 @@ def test_coincident_rt_full_labels_preserved():
     peaks=[{'rt':10,'label':peptide,'y':1} for i in range(25)]
     fig=go.Figure(go.Scatter(x=[9,10,11],y=[0,1,0]))
     out=add_peak_labels(fig,peaks,(9,11))
-    assert len(out.layout.annotations)==25
-    assert all(a.x==10 and a.y==1 and a.yref=='y' and a.ay<0 for a in out.layout.annotations)
-    assert all(a.text=='10.000 min<br>'+peptide for a in out.layout.annotations)
+    assert len(out.layout.annotations)==1  # coincident apexes share a single RT label
+    assert all(a.x==10 and a.y==1 and a.yref=='y' and a.yshift>0 and not a.showarrow for a in out.layout.annotations)
+    assert all(a.text=='10.000' for a in out.layout.annotations)
     assert out.layout.height==560
     assert not list(visible_peaks(peaks,(11,12)))
 
@@ -59,9 +59,9 @@ def test_range_display_only_and_export():
     assert list(fig.layout.xaxis.range)==[4.5,6.2]
     assert list(fig.layout.yaxis.range)==[-10,220]
     assert len(fig.layout.annotations)==2
-    assert '5.000 min' in fig.layout.annotations[0].text
-    assert '6.000 min' in fig.layout.annotations[1].text
-    assert all(a.yref=='y' and a.ay<0 for a in fig.layout.annotations)
+    assert '5.000' in fig.layout.annotations[0].text
+    assert '6.000' in fig.layout.annotations[1].text
+    assert all(a.yref=='y' and a.yshift>0 and not a.showarrow for a in fig.layout.annotations)
     assert [a.y for a in fig.layout.annotations]==[100,200]
     assert chromatogram_bytes(trace,m.peaks,x_range=(4.5,6.2),y_range=(-10,220)).startswith(b'\x89PNG')
     assert b'<svg' in chromatogram_bytes(trace,m.peaks,ext='svg',x_range=(4.5,6.2),y_range=(-10,220))
@@ -97,8 +97,8 @@ def test_raw_rt_labels_use_peak_coordinates_and_compact_height():
     assert out.layout.height==400
     assert [a.text for a in out.layout.annotations]==['10.000','10.100','10.200']
     assert [a.y for a in out.layout.annotations]==[5,4,3]
-    assert all(a.yref=='y' and a.ay<0 and a.textangle==-90 for a in out.layout.annotations)
-    assert all(a.yshift is None for a in out.layout.annotations)
+    assert all(a.yref=='y' and a.yshift>0 and not a.showarrow and a.textangle==-90 for a in out.layout.annotations)
+    assert all(a.yshift>0 for a in out.layout.annotations)
 
 
 def test_dual_axis_not_used_for_uv_scaling():
@@ -108,5 +108,5 @@ def test_dual_axis_not_used_for_uv_scaling():
     fig.add_trace(go.Scatter(x=[1],y=[1e9]),secondary_y=True)
     out=add_peak_labels(fig,[dict(rt=1,y=100,label='UV peak 1',rt_only=True)],(0,2))
     assert 100<out.layout.yaxis.range[1]<200
-    assert out.layout.yaxis2.range is None
+    assert out.layout.yaxis2.range[1]>1e9
     assert out.layout.annotations[0].yref=='y'

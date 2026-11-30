@@ -38,10 +38,10 @@ def peak_text(p):
 
 
 def add_peak_labels(fig, peaks, x_range, y_range=None, *, body_height=None, native_auto_x=False, native_auto_y=False):
-    """Restore v0.4.11 apex-relative arrows, not a separate annotation strip.
+    """Keep compact arrowless RT labels above measured UV apices.
 
-    RT and peptide text are kept intact. Nearby labels are locally staggered;
-    very dense overlays may still require RT zoom. Manual limits remain exact.
+    Peptide IDs belong to the separate figure key, not the signal panel.
+    Very dense regions may require RT zoom. Manual limits remain exact.
     """
     import plotly.graph_objects as go
     out = go.Figure(fig)
@@ -66,61 +66,51 @@ def add_peak_labels(fig, peaks, x_range, y_range=None, *, body_height=None, nati
         values.extend(y[(x>=xr[0])&(x<=xr[1])&np.isfinite(y)])
     if yr is None:
         lo,hi=data_range(values)
+        if native_auto_y:
+            lo=min(0.,lo); hi=max(0.,hi)
         span=hi-lo
         yr=(lo-.04*span,hi+(.32 if labels else .06)*span)
     out.update_layout(yaxis=dict(range=list(yr),autorange=False))
-    # Estimate text boxes at a conservative desktop width. Try compact local
-    # offsets around each actual apex. No globally increasing vertical lanes.
-    width = max(300, (out.layout.width or 900)-150)
-    panel_height = max(180, height-(out.layout.margin.t or 80)-(out.layout.margin.b or 80))
+    # RT labels stay directly above the measured apex, without leader lines.
+    # Use vertical text to conserve horizontal space; stagger only nearby RTs.
+    width=max(300,(out.layout.width or 900)-150)
+    panel_height=max(180,height-(out.layout.margin.t or 80)-(out.layout.margin.b or 80))
     boxes=[]
+    seen=set()
     for p in labels:
-        lines=peak_text(p)
-        rt_only=p.get('rt_only',False)
-        angle=-90 if rt_only else -30
-        fs=11 if rt_only else 10
-        w=max(len(line) for line in lines)*fs*.62+6
-        h=len(lines)*fs*1.25+6
-        rad=math.radians(abs(angle))
-        bw=w*math.cos(rad)+h*math.sin(rad)
-        bh=w*math.sin(rad)+h*math.cos(rad)
-        px=(p['rt']-xr[0])/(xr[1]-xr[0])*width
-        py=(p['y']-yr[0])/(yr[1]-yr[0])*panel_height
-        # First use the nearest nonintersecting position; if the available
-        # manual viewport is too small, keep the label near the peak and use
-        # interactive zoom/hover rather than changing the requested limits.
-        # Keep x aligned to the apex for predictable placement on resize.
-        # Only shift horizontally at the axis boundaries.
-        edge_dx=min(max(px,bw/2+3),width-bw/2-3)-px
-        offsets=[(edge_dx,dy) for dy in range(0,141,10)]
-        offsets += [(edge_dx+dx,dy) for dx in (24,48,72,-24,-48) for dy in range(0,141,10)]
-        best=None
-        for dx,extra in offsets:
-            dy=bh/2+7+extra
-            cx=px+dx; cy=py+dy
-            box=(cx-bw/2-2,cy-bh/2-2,cx+bw/2+2,cy+bh/2+2)
-            if box[0]<0 or box[2]>width or box[3]>panel_height: continue
-            if any(box[0]<b[2] and box[2]>b[0] and box[1]<b[3] and box[3]>b[1] for b in boxes): continue
-            best=(dx,dy,box); break
-        if best is None:
-            dx=edge_dx; dy=bh/2+7
-            best=(dx,dy,(px+dx-bw/2,py+7,px+dx+bw/2,py+7+bh))
-        dx,dy,box=best; boxes.append(box)
-        out.add_annotation(x=p['rt'], y=p['y'], xref='x', yref='y',
-                           text='<br>'.join(escape(s) for s in lines),
-                           showarrow=True, arrowhead=0, ax=dx, ay=-dy,
-                           textangle=angle, font=dict(size=fs,color='#202020'),
-                           arrowcolor=p.get('color','#666666'), arrowwidth=.8,
-                           bgcolor='rgba(255,255,255,0.85)', align='center')
-    # RT alignment uses the original Plotly autoranges (v0.4.11) in Auto
-    # mode. Do not change the relative UV/MS vertical scale with added headroom.
+        rt=p['rt']; y=p['y']; text=f'{rt:.3f}'
+        if (rt,y) in seen: continue
+        seen.add((rt,y))
+        px=(rt-xr[0])/(xr[1]-xr[0])*width
+        py=(y-yr[0])/(yr[1]-yr[0])*panel_height
+        # Place the entire vertical label above the apex. No horizontal shift.
+        dy=6
+        box=(px-8,py+dy,px+8,py+dy+45)
+        for extra in range(0,181,9):
+            candidate=6+extra
+            trial=(px-8,py+candidate,px+8,py+candidate+45)
+            if trial[3]>panel_height: break
+            if not any(trial[0]<b[2] and trial[2]>b[0] and trial[1]<b[3] and trial[3]>b[1] for b in boxes):
+                dy,box=candidate,trial
+                break
+        boxes.append(box)
+        out.add_annotation(x=rt,y=y,xref='x',yref='y',text=text,
+                           showarrow=False,yshift=dy+22,xanchor='center',yanchor='middle',
+                           textangle=-90,font=dict(size=10,color='#202020'),align='center')
+    # Align zero of the MS scale to UV zero, when both are visible. No data are
+    # clipped or moved; only the secondary axis display changes.
+    if 'yaxis2' in out.layout and yr[0]<=0<yr[1]:
+        ms=[float(v) for tr in out.data if tr.yaxis=='y2' for v in tr.y if np.isfinite(v) and v>=0]
+        if ms and max(ms)>0 and yr[1]>0:
+            top=max(ms)*1.08
+            bottom=min(0.,yr[0]/yr[1]*top)
+            out.update_layout(yaxis2=dict(range=[bottom,top],autorange=False,
+                tickmode='array',tickvals=np.linspace(0,top,5).tolist(),tickformat='.3s',showgrid=False))
     if native_auto_x:
-        out.update_xaxes(range=None, autorange=True)
-    if native_auto_y:
-        out.update_layout(yaxis=dict(range=None, autorange=True))
+        out.update_xaxes(range=None,autorange=True)
     return out
 
-def add_ms_group_markers(fig, groups, delay):
+def add_ms_group_markers(fig, groups, delay, *, show_original=True, show_corrected=True):
     """v0.4.11 positions: original RT and RT minus delay, on MS area axis.
 
     Explicit colors and original marker shapes keep the two series distinct
@@ -133,7 +123,7 @@ def add_ms_group_markers(fig, groups, delay):
         ('Original MS groups', 0, '#1764c0', 'x'),
         ('Corrected MS groups', delay, '#d62728', 'circle'),
     ):
-        if offset is None:
+        if offset is None or (label.startswith('Original') and not show_original) or (label.startswith('Corrected') and not show_corrected):
             continue
         fig.add_trace(go.Scatter(
             x=groups.ms_rt_min-offset, y=groups.ms_group_area,

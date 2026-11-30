@@ -1,5 +1,7 @@
 # BioPharma Finder Post-processing
 
+**Version 0.4.16** — selected MS association by RT group/component count and component MS Area; arrowless RT labels, independent peptide key, zero-aligned dual axes, and wider UV–MS dialog.
+
 **Version 0.4.15** — native fullscreen only; restore v0.4.11 RT-alignment autoscaling and original/corrected MS marker coordinates and distinguishable colors. Plain UV preview has RT labels but no extra colored marker series.
 
 **Version 0.4.14** — restores compact v0.4.11 chromatogram style with apex-anchored RT labels, white plot on dark UI, retaining v0.4.12 controls.

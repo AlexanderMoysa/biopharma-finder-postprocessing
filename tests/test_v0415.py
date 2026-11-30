@@ -38,8 +38,10 @@ def test_alignment_auto_axes_match_original_mode_and_manual_limits():
     labels=[dict(rt=1,y=10,rt_only=True)]
     out=add_peak_labels(fig,labels,(0,2),native_auto_x=True,native_auto_y=True)
     assert out.layout.xaxis.range is None and out.layout.xaxis.autorange
-    assert out.layout.yaxis.range is None and out.layout.yaxis.autorange
-    assert out.layout.yaxis2.range is None
+    lo,hi=out.layout.yaxis.range
+    ml,mh=out.layout.yaxis2.range
+    assert -lo/(hi-lo)==pytest.approx(-ml/(mh-ml))
+    assert mh>2e7
     assert list(out.data[1].x)==[1.1] and list(out.data[1].y)==[2e7]
     assert out.layout.annotations[0].y==10
     manual=add_peak_labels(fig,labels,(0.5,1.5),(0,20))

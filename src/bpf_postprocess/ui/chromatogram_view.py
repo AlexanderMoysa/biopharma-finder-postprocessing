@@ -37,6 +37,6 @@ def chromatogram_view(key, x_defaults, y_defaults, build, *, secondary_defaults=
         sr=_axis('MS group area',key+'_ms',secondary_defaults) if secondary_defaults else None
         st.caption('Display only — does not change integrated peaks or mapping. Labels follow the UV apex; use manual RT limits to inspect crowded regions.')
     fig=build(xr,yr)
-    if sr is not None: fig.update_layout(yaxis2=dict(range=list(sr),autorange=False))
+    if sr is not None: fig.update_layout(yaxis2=dict(range=list(sr),autorange=False,tickmode="auto",tickvals=None))
     st.plotly_chart(fig,width='stretch',theme=None,key=key+'_figure',config={'scrollZoom':True,'displaylogo':False})
     return fig,xr,yr

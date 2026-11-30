@@ -9,6 +9,7 @@ import streamlit as st
 from bpf_postprocess.processing.sample_matching import match_uv,run_key
 from bpf_postprocess.processing.uv_ms_mapping import map_uv_ms,association_statistics,compare_uv_peaks
 from bpf_postprocess.ui.uv_alignment_panel import _id
+from bpf_postprocess.processing.ms_association import ms_association, INCLUDED, MIXED
 from bpf_postprocess.ui.table_columns import show_table,edit_table
 from bpf_postprocess.reports.exports import csv_bytes,excel_bytes
 from bpf_postprocess.ui.chromatogram_view import chromatogram_view
@@ -25,9 +26,11 @@ def _downloads(frame,name,key):
 def _slug(s): return re.sub(r'[^A-Za-z0-9._-]+','_',s)[:110]
 
 
-def _tables(mapping):
+def _tables(mapping, gap=.035):
+    components, groups, cs, gs = ms_association(mapping,gap)
     return {'UV_Peak_Summary':mapping.peaks,'MS_Peptides_by_Peak':mapping.peptides,
-            'UV_MS_Components':mapping.components,'Unassigned_MS':mapping.unassigned,'Association_Statistics':association_statistics(mapping.peaks)}
+            'UV_MS_Components':mapping.components,'Unassigned_MS':mapping.unassigned,'Association_Statistics':association_statistics(mapping.peaks),
+            'MS_Association_Components':components,'MS_Association_Groups':groups,'MS_Component_Statistics':cs,'MS_Group_Statistics':gs}
 
 
 def _ordered(frame,first):
@@ -36,6 +39,7 @@ def _ordered(frame,first):
 
 @st.dialog('Merging UV and MS data · selected peptides',width='large')
 def open_uv_mapping_dialog(selected, catalog, dataset):
+    st.markdown('''<style>[data-testid="stDialog"] [role="dialog"]:has(.uv-map-dialog-scope) {width:96vw!important;max-width:96vw!important;max-height:94vh!important;} </style><span class="uv-map-dialog-scope"></span>''',unsafe_allow_html=True)
     st.caption('Only applied Component Explorer / peptide selections and current filters contribute. UV integration retains every peak, even if no selected MS peptide matches. Save and confirm RT alignment in the import panel first.')
     integration=st.session_state.get('uv_integration',[]); traces=st.session_state.get('uv_traces',[])
     if not integration:
@@ -72,6 +76,7 @@ def open_uv_mapping_dialog(selected, catalog, dataset):
     r,v,cat=options[chosen]; result=build(chosen)
     if not v['confirmed']: st.warning('Provisional alignment. Associations are for inspection only; comparison ratios require confirmed delays.')
     p=result.peaks
+    gap=st.number_input('MS association grouping gap (min)',min_value=.001,max_value=.2,value=float(st.session_state.get('uv_al_gap',.035)),step=.005,format='%.3f',key='uv_map_group_gap')
     st.caption(f'{r.raw_file} · {cat.preparation} · Applied delay {v["delay"]:.6f} min ({v["delay"]*60:.3f} s) · {"Confirmed" if v["confirmed"] else "Unconfirmed"}')
     st.markdown('**UV Peak Summary**')
     rev=st.session_state.get('uv_map_revision',0)
@@ -98,8 +103,38 @@ def open_uv_mapping_dialog(selected, catalog, dataset):
     show_table(stats,table_id='uv_map_stats',hide_index=True,width='stretch')
     a,b=st.columns(2)
     for col,ext in [(a,'png'),(b,'svg')]: col.download_button('Statistics '+ext.upper(),statistics_bytes(stats,ext),f'uv_ms_statistics.{ext}',f'image/{"svg+xml" if ext=="svg" else ext}',key='uv_stat_'+ext)
+    st.markdown('**MS association summary · selected MS data**')
+    ms_components, ms_groups, component_stats, group_stats=ms_association(result,gap)
+    level=st.radio('Count MS peaks by',['RT groups','Individual components'],horizontal=True,key='uv_map_ms_count_level')
+    ms_stats,count_field=(group_stats,'group_count') if level=='RT groups' else (component_stats,'component_count')
+    selected_stats=ms_stats.loc[ms_stats.category.eq(INCLUDED)].iloc[0]
+    actual=component_stats.loc[component_stats.category.eq(INCLUDED)].iloc[0]
+    a,b,c=st.columns(3)
+    a.metric('Selected '+level.lower(),int(ms_stats[count_field].sum()))
+    b.metric('Fully associated with included UV',f'{int(selected_stats[count_field])}/{int(ms_stats[count_field].sum())}')
+    c.metric('Associated selected MS Area',f'{actual.ms_area_pct:.2f}%' if pd.notna(actual.ms_area_pct) else 'N/A')
+    a,b=st.columns(2)
+    a.plotly_chart(statistics_plot(ms_stats,count_field,'Selected MS '+level.lower()+' · count'),width='stretch',key='uv_map_ms_counts')
+    b.plotly_chart(statistics_plot(component_stats,'ms_area_pct','Selected MS Area · fractional abundance'),width='stretch',key='uv_map_ms_area')
+    st.caption('MS Area denominator: every selected component with finite positive area, including missing RT and ambiguous assignments. Count groups use adjacent RT gaps, with no extra alignment landmark threshold; mixed groups are separate. Missing RT records cannot form RT groups. Area chart always uses actual component assignments, not the whole area of a partially matched group. Relative MS Area is not molar abundance.')
+    show_table(ms_stats,table_id='uv_map_ms_stats',hide_index=True,width='stretch')
+    if level=='RT groups':
+        st.caption('Component-based MS Area statistics (right chart)')
+        show_table(component_stats,table_id='uv_map_ms_area_stats_table',hide_index=True,width='stretch')
+    _downloads(ms_stats,'ms_association_counts','uv_map_ms_stats')
+    _downloads(component_stats,'ms_component_area_statistics','uv_map_ms_area_stats')
+    with st.expander('MS association audit · groups and individual components'):
+        show_table(ms_groups,table_id='uv_map_ms_groups',hide_index=True,width='stretch')
+        _downloads(ms_groups,'ms_association_groups','uv_map_ms_groups')
+        show_table(ms_components,table_id='uv_map_ms_components_audit',hide_index=True,width='stretch')
+        _downloads(ms_components,'ms_association_components','uv_map_ms_components_audit')
+    a,b=st.columns(2)
+    for col,ext in [(a,'png'),(b,'svg')]:
+        chart_stats=ms_stats[['category',count_field]].merge(component_stats[['category','ms_area_pct']],on='category')
+        col.download_button('MS statistics '+ext.upper(),statistics_bytes(chart_stats,ext,fields=(count_field,'ms_area_pct'),titles=('Selected MS count','Selected MS Area (%)')),f'ms_association_statistics.{ext}',f'image/{"svg+xml" if ext=="svg" else ext}',key='uv_map_ms_stat_'+ext)
     st.markdown('**Annotated UV chromatogram**')
     trace=tm.get(r.trace_id)
+    st.caption('RT labels above UV apices; peptide identifications are in the separate key below the trace and available on hover. Use manual RT limits for dense regions.')
     mode=st.radio('Peak annotation',['Main peptide','All identified peptides','No labels'],horizontal=True,key='uv_map_label_mode')
     if trace is None: st.info('Raw UV trace missing; integration mapping is available but no chromatogram can be drawn.')
     else:
@@ -120,7 +155,7 @@ def open_uv_mapping_dialog(selected, catalog, dataset):
     with st.expander(f'Unassigned MS components · {len(result.unassigned)}'):
         show_table(_ordered(result.unassigned,['component_no','identification','assignment_status','candidate_uv_peaks','overlapping_uv_peaks','rt_min','corrected_rt_min','ms_area']),table_id='uv_map_unassigned',hide_index=True,width='stretch',height=350)
         _downloads(result.unassigned,'unassigned_ms','uv_map_unassigned')
-    sample_tables=_tables(result)
+    sample_tables=_tables(result,gap)
     if trace is not None:
         sample_tables['Raw_UV_Trace']=trace.data.assign(experiment=r.experiment,raw_file=r.raw_file)
     st.download_button('Download full sample Excel workbook',excel_bytes(sample_tables),f'{_slug(r.raw_file)}_uv_ms.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key='uv_map_full_excel')
@@ -141,7 +176,7 @@ def open_uv_mapping_dialog(selected, catalog, dataset):
             _downloads(long,'uv_ms_comparison_audit','uv_map_long'); _downloads(unmatched,'unpaired_target_peaks','uv_map_unmatched')
         tables={'UV_Comparison':wide,'Comparison_Audit':long,'Unpaired_Targets':unmatched}
         all_results=[ref_result,*target_results.values()]
-        bundles=[{name:table.assign(experiment=m.peaks.experiment.iloc[0],raw_file=m.peaks.raw_file.iloc[0]) for name,table in _tables(m).items()} for m in all_results]
+        bundles=[{name:table.assign(experiment=m.peaks.experiment.iloc[0],raw_file=m.peaks.raw_file.iloc[0]) for name,table in _tables(m,gap).items()} for m in all_results]
         for name in bundles[0]: tables[name]=pd.concat([bundle[name] for bundle in bundles],ignore_index=True)
         st.download_button('Download merged comparison Excel workbook',excel_bytes(tables),'uv_ms_multi_sample.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key='uv_map_multi_xlsx')
     else: st.info('Select eligible comparator RAWs to create a reference-based merged table. Reduced and non-reduced are kept separate.')
@@ -152,9 +187,11 @@ def open_uv_mapping_dialog(selected, catalog, dataset):
         with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as z:
             for k in batch:
                 s,vv,_=options[k]; m=build(k); folder=_slug(s.raw_file)+'_'+k[:8]
-                z.writestr(folder+'/uv_ms.xlsx',excel_bytes(_tables(m)))
-                for name,table in _tables(m).items(): z.writestr(folder+'/'+name+'.csv',csv_bytes(table))
+                z.writestr(folder+'/uv_ms.xlsx',excel_bytes(_tables(m,gap)))
+                for name,table in _tables(m,gap).items(): z.writestr(folder+'/'+name+'.csv',csv_bytes(table))
                 z.writestr(folder+'/statistics.png',statistics_bytes(association_statistics(m.peaks)))
+                _,_,cs,gs=ms_association(m,gap)
+                z.writestr(folder+'/ms_statistics.png',statistics_bytes(gs[['category','group_count']].merge(cs[['category','ms_area_pct']],on='category'),fields=('group_count','ms_area_pct'),titles=('Selected MS groups','Selected MS Area (%)')))
                 t=tm.get(s.trace_id)
                 if t is not None:
                     z.writestr(folder+'/Raw_UV_Trace.csv',csv_bytes(t.data))
