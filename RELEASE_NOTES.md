@@ -1,3 +1,7 @@
+# v0.4.14 — chromatogram hotfix
+
+Restore v0.4.11 peak-relative annotations and white plot backgrounds. No global annotation lanes. Manual axes, fullscreen, independent ID filters, and scientific calculations retained. Dense plots may require RT zoom. Labels outside manual viewport are omitted from display only.
+
 # v0.4.12 — UV–MS display improvements
 
 Based on the full supplied v0.4.11 source archive. Existing UV–MS mapping, alignment, main-peptide selection, quantitative calculations, and experimental source readers are unchanged.

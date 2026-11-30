@@ -37,9 +37,9 @@ def chromatogram_view(key, x_defaults, y_defaults, build, *, secondary_defaults=
             with a: xr=_axis('RT (min)',key+'_rt',x_defaults)
             with b: yr=_axis('Intensity (mAU)',key+'_uv',y_defaults)
             sr=_axis('MS group area',key+'_ms',secondary_defaults) if secondary_defaults else None
-            st.caption('Display only — does not change integrated peaks or mapping. Manual RT limits reflow the peak labels.')
+            st.caption('Display only — does not change integrated peaks or mapping. Labels follow the UV apex; use manual RT limits to inspect crowded regions.')
         fig=build(xr,yr)
         if sr is not None: fig.update_layout(yaxis2=dict(range=list(sr),autorange=False))
         if expanded: fig.update_layout(height=max(720,fig.layout.height or 0))
-        st.plotly_chart(fig,width='stretch',key=key+'_figure',config={'scrollZoom':True,'displaylogo':False})
+        st.plotly_chart(fig,width='stretch',theme=None,key=key+'_figure',config={'scrollZoom':True,'displaylogo':False})
         return fig,xr,yr

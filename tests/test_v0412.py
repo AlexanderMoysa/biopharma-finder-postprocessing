@@ -5,7 +5,7 @@ import plotly.graph_objects as go
 from bpf_postprocess.processing.filters import filter_components
 from bpf_postprocess.processing.id_types import UNAVAILABLE_ID_TYPE
 from bpf_postprocess.ui.id_filters import id_options
-from bpf_postprocess.reports.chromatogram_layout import axis_range,data_range,label_lanes,add_peak_labels
+from bpf_postprocess.reports.chromatogram_layout import axis_range,data_range,visible_peaks,add_peak_labels
 from bpf_postprocess.reports.uv_ms_figures import chromatogram_plot,chromatogram_bytes
 from bpf_postprocess.importers.uv_chromatogram_importer import UVData
 from test_uv_ms_mapping import example
@@ -41,29 +41,30 @@ def test_signed_and_constant_ranges():
 
 def test_coincident_rt_full_labels_preserved():
     peptide='1:Q5-E17/2:F1-E13[2ss] (Oxidation); 2:R22-R31[nonspecific]'
-    peaks=[{'rt':10,'label':peptide,'y':1} for i in range(12)]
-    lanes,strip=label_lanes(peaks,(9,11))
-    assert len(lanes)==12
-    assert all(p['lines'][0]=='10.000 min' for p in lanes)
-    assert all(''.join(''.join(p['lines'][1:]).split())==''.join(peptide.split()) for p in lanes)
-    assert all(a['offset']+a['height']<=b['offset'] for a,b in zip(lanes,lanes[1:]))
-    assert strip>=lanes[-1]['offset']+lanes[-1]['height']
-    assert not label_lanes(peaks,(11,12))[0]
+    peaks=[{'rt':10,'label':peptide,'y':1} for i in range(25)]
+    fig=go.Figure(go.Scatter(x=[9,10,11],y=[0,1,0]))
+    out=add_peak_labels(fig,peaks,(9,11))
+    assert len(out.layout.annotations)==25
+    assert all(a.x==10 and a.y==1 and a.yref=='y' and a.ay<0 for a in out.layout.annotations)
+    assert all(a.text=='10.000 min<br>'+peptide for a in out.layout.annotations)
+    assert out.layout.height==560
+    assert not list(visible_peaks(peaks,(11,12)))
 
 
 def test_range_display_only_and_export():
     _,_,m=example()
     trace=UVData('trace:a','x.txt','sample','UV_VIS_1',214,{},pd.DataFrame({'time_min':[0,5,6,7,10],'signal_mau':[0,100,200,50,-1]}))
     before=m.peaks.copy(deep=True)
-    fig=chromatogram_plot(trace,m.peaks,'All identified peptides',x_range=(4.5,6.2),y_range=(-10,20))
+    fig=chromatogram_plot(trace,m.peaks,'All identified peptides',x_range=(4.5,6.2),y_range=(-10,220))
     assert list(fig.layout.xaxis.range)==[4.5,6.2]
-    assert list(fig.layout.yaxis.range)==[-10,20]
+    assert list(fig.layout.yaxis.range)==[-10,220]
     assert len(fig.layout.annotations)==2
     assert '5.000 min' in fig.layout.annotations[0].text
     assert '6.000 min' in fig.layout.annotations[1].text
-    assert fig.layout.annotations[0].yshift<fig.layout.annotations[1].yshift
-    assert chromatogram_bytes(trace,m.peaks,x_range=(4.5,6.2),y_range=(-10,20)).startswith(b'\x89PNG')
-    assert b'<svg' in chromatogram_bytes(trace,m.peaks,ext='svg',x_range=(4.5,6.2),y_range=(-10,20))
+    assert all(a.yref=='y' and a.ay<0 for a in fig.layout.annotations)
+    assert [a.y for a in fig.layout.annotations]==[100,200]
+    assert chromatogram_bytes(trace,m.peaks,x_range=(4.5,6.2),y_range=(-10,220)).startswith(b'\x89PNG')
+    assert b'<svg' in chromatogram_bytes(trace,m.peaks,ext='svg',x_range=(4.5,6.2),y_range=(-10,220))
     pd.testing.assert_frame_equal(before,m.peaks)
     assert list(fig.data[0].y)==trace.data.signal_mau.tolist()
     assert not chromatogram_plot(trace,m.peaks,'No labels').layout.annotations
@@ -73,5 +74,39 @@ def test_overlay_keeps_original_axes_and_data():
     fig=go.Figure(go.Scatter(x=[1,2],y=[-1,4]))
     out=add_peak_labels(fig,[{'rt':1.5,'label':'Peak 1','y':2}],(1,2),(-2,5))
     assert len(out.layout.annotations)==1 and not fig.layout.annotations
-    assert out.layout.margin.t>50
+    assert out.layout.plot_bgcolor=='white' and out.layout.paper_bgcolor=='white'
+    assert out.layout.annotations[0].y==2
+    assert out.layout.annotations[0].yref=='y'
     assert list(out.data[0].y)==[-1,4]
+
+
+def test_manual_viewport_excludes_only_invisible_apex_labels():
+    fig=go.Figure(go.Scatter(x=[1,2,3],y=[1,100,2]))
+    out=add_peak_labels(fig,[dict(rt=1,y=1,label='Peak 1'),dict(rt=2,y=100,label='Peak 2'),dict(rt=3,y=2,label='Peak 3')],(1,3),(0,10))
+    assert [a.x for a in out.layout.annotations]==[1,3]
+    assert list(out.layout.yaxis.range)==[0,10]
+    assert list(out.data[0].y)==[1,100,2]
+
+
+def test_raw_rt_labels_use_peak_coordinates_and_compact_height():
+    x=[9,10,10.1,10.2,11]
+    y=[0,5,4,3,0]
+    fig=go.Figure(go.Scatter(x=x,y=y))
+    fig.update_layout(height=400)
+    out=add_peak_labels(fig,[dict(rt=r,y=v,label=f'Peak {i}',rt_only=True) for i,(r,v) in enumerate(zip(x[1:4],y[1:4]))],(9,11))
+    assert out.layout.height==400
+    assert [a.text for a in out.layout.annotations]==['10.000','10.100','10.200']
+    assert [a.y for a in out.layout.annotations]==[5,4,3]
+    assert all(a.yref=='y' and a.ay<0 and a.textangle==-90 for a in out.layout.annotations)
+    assert all(a.yshift is None for a in out.layout.annotations)
+
+
+def test_dual_axis_not_used_for_uv_scaling():
+    from plotly.subplots import make_subplots
+    fig=make_subplots(specs=[[{'secondary_y':True}]])
+    fig.add_trace(go.Scatter(x=[0,1,2],y=[0,100,0]),secondary_y=False)
+    fig.add_trace(go.Scatter(x=[1],y=[1e9]),secondary_y=True)
+    out=add_peak_labels(fig,[dict(rt=1,y=100,label='UV peak 1',rt_only=True)],(0,2))
+    assert 100<out.layout.yaxis.range[1]<200
+    assert out.layout.yaxis2.range is None
+    assert out.layout.annotations[0].yref=='y'

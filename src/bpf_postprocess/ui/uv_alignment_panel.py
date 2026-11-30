@@ -124,7 +124,7 @@ def alignment_panel(dataset, matched, integration, traces):
     xs=[v for tr in fig.data for v in tr.x]; ys=[v for tr in fig.data if tr.yaxis!='y2' for v in tr.y]
     ms_ys=[v for tr in fig.data if tr.yaxis=='y2' for v in tr.y]
     xd,yd=data_range(xs),data_range(ys)
-    labels=[{'rt':p.rt_min,'y':p.height_mau,'label':f'UV peak {p.peak_no}'} for p in integ.data.itertuples()] if integ is not None else []
+    labels=[{'rt':p.rt_min,'y':p.height_mau,'label':f'UV peak {p.peak_no}','rt_only':True} for p in integ.data.itertuples()] if integ is not None else []
     chromatogram_view('uv_al_overlay_'+scope+choice,xd,yd,lambda x,y:add_peak_labels(fig,labels,x or xd,y),
                       secondary_defaults=data_range(ms_ys) if ms_ys else None)
     if delay is None: st.info('Enter or calculate a delay to review corrected MS times.'); return

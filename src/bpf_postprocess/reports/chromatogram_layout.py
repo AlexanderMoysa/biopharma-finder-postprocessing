@@ -1,12 +1,6 @@
-"""Display-only range validation and collision-free vertical annotation lanes.
-
-Every integrated peak gets its own vertical lane. This intentionally trades
-height for readability, even for coincident RTs. No peaks are silently dropped
-except those outside the requested RT view or with invalid RT.
-"""
+"""White chromatograms with RT labels anchored to actual UV peak heights."""
 from __future__ import annotations
 import math
-import textwrap
 from html import escape
 import numpy as np
 
@@ -15,7 +9,7 @@ def axis_range(low, high):
     low, high = float(low), float(high)
     if not (math.isfinite(low) and math.isfinite(high) and low < high):
         raise ValueError('Axis minimum must be finite and below maximum.')
-    return (low, high)
+    return low, high
 
 
 def data_range(values):
@@ -29,56 +23,93 @@ def data_range(values):
     return lo, hi
 
 
-def label_lanes(peaks, x_range, wrap_chars=34):
-    """RT + full label, with no truncation; deterministic distinct vertical rows."""
+def visible_peaks(peaks, x_range, y_range=None):
+    """Only annotate visible apexes; all markers and source records are retained."""
     lo, hi = axis_range(*x_range)
-    labels = []
-    offset = 8
     for p in sorted(peaks, key=lambda p: float(p['rt'])):
-        rt = float(p['rt'])
-        if not math.isfinite(rt) or not lo <= rt <= hi: continue
-        label = str(p.get('label') or '')
-        lines = [f'{rt:.3f} min']
-        for line in label.splitlines():
-            lines.extend(textwrap.wrap(line, width=wrap_chars, break_long_words=True,
-                                       break_on_hyphens=False, replace_whitespace=False) or [''])
-        frac = (rt-lo)/(hi-lo)
-        # Align near edges to keep the full text inside the chart at normal widths.
-        anchor = 'left' if frac < .25 else 'right' if frac > .75 else 'center'
-        height = 16*len(lines)+12
-        labels.append(dict(p, rt=rt, lines=lines, anchor=anchor,
-                           offset=offset, height=height))
-        offset += height
-    return labels, offset
+        rt, y = float(p['rt']), float(p['y'])
+        if not (math.isfinite(rt) and math.isfinite(y) and lo <= rt <= hi): continue
+        if y_range is not None and not y_range[0] <= y <= y_range[1]: continue
+        yield dict(p, rt=rt, y=y)
 
 
-def add_peak_labels(fig, peaks, x_range, y_range=None, *, body_height=420):
-    """Place peak labels in dedicated space, above the signal and below title.
+def peak_text(p):
+    return [f"{p['rt']:.3f} min", *str(p.get('label') or '').splitlines()] if not p.get('rt_only') else [f"{p['rt']:.3f}"]
 
-    Unique vertical lanes avoid label-label overlap during Plotly zoom as well.
-    Manual RT controls recompute labels, anchors and margins for the selected range.
+
+def add_peak_labels(fig, peaks, x_range, y_range=None, *, body_height=None):
+    """Restore v0.4.11 apex-relative arrows, not a separate annotation strip.
+
+    RT and peptide text are kept intact. Nearby labels are locally staggered;
+    very dense overlays may still require RT zoom. Manual limits remain exact.
     """
     import plotly.graph_objects as go
     out = go.Figure(fig)
-    labels, strip = label_lanes(peaks, x_range)
-    if not labels: strip = 0
-    out.update_layout(height=body_height+strip+185,
-                      margin=dict(l=75,r=80,t=strip+55,b=130),
-                      title=dict(y=1., yanchor='top'),
-                      legend=dict(orientation='h',y=-.20,yanchor='top'))
-    out.update_xaxes(range=list(axis_range(*x_range)), autorange=False)
-    if y_range is not None:
-        out.update_layout(yaxis=dict(range=list(axis_range(*y_range)),autorange=False))
+    xr = axis_range(*x_range)
+    yr = axis_range(*y_range) if y_range is not None else None
+    labels = list(visible_peaks(peaks, xr, yr))
+    height = body_height or out.layout.height or 560
+    # Keep the original trace styling and legend; do not modify secondary axis data.
+    out.update_layout(template='plotly_white', height=height, paper_bgcolor='white',
+                      plot_bgcolor='white', font=dict(color='#202020'),
+                      hoverlabel=dict(bgcolor='white', font_color='#202020'))
+    if not out.layout.margin.t:
+        out.update_layout(margin=dict(l=65, r=75 if 'yaxis2' in out.layout else 30, t=48, b=65))
+    out.update_xaxes(range=list(xr), autorange=False, gridcolor='#e5e5e5',
+                     tickfont=dict(color='#202020'), title_font=dict(color='#202020'))
+    out.update_yaxes(gridcolor='#e5e5e5', tickfont=dict(color='#202020'), title_font=dict(color='#202020'))
+    # Modest display-only headroom for apex labels. Do not mix MS secondary axis values.
+    values=[]
+    for tr in out.data:
+        if getattr(tr,'yaxis',None) not in (None,'y','y1') or tr.x is None or tr.y is None: continue
+        x=np.asarray(tr.x,dtype=float); y=np.asarray(tr.y,dtype=float)
+        values.extend(y[(x>=xr[0])&(x<=xr[1])&np.isfinite(y)])
+    if yr is None:
+        lo,hi=data_range(values)
+        span=hi-lo
+        yr=(lo-.04*span,hi+(.32 if labels else .06)*span)
+    out.update_layout(yaxis=dict(range=list(yr),autorange=False))
+    # Estimate text boxes at a conservative desktop width. Try compact local
+    # offsets around each actual apex. No globally increasing vertical lanes.
+    width = max(300, (out.layout.width or 900)-150)
+    panel_height = max(180, height-(out.layout.margin.t or 80)-(out.layout.margin.b or 80))
+    boxes=[]
     for p in labels:
-        c=p.get('color','#555555')
-        out.add_annotation(x=p['rt'], xref='x', y=1, yref='paper',
-                           yshift=p['offset'], yanchor='bottom', xanchor=p['anchor'],
-                           text='<br>'.join(escape(s) for s in p['lines']),
-                           showarrow=False, font=dict(size=10,color=c), align='center',
-                           bgcolor='white',bordercolor=c,borderpad=2)
-        # A subtle vertical guide connects the RT marker to the upper boundary;
-        # it stays behind the data and never crosses another annotation box.
-        if p.get('y') is not None and math.isfinite(float(p['y'])):
-            out.add_shape(type='line',xref='x',yref='paper',x0=p['rt'],x1=p['rt'],
-                          y0=0,y1=1,line=dict(color=c,width=1,dash='dot'),opacity=.25,layer='below')
+        lines=peak_text(p)
+        rt_only=p.get('rt_only',False)
+        angle=-90 if rt_only else -30
+        fs=11 if rt_only else 10
+        w=max(len(line) for line in lines)*fs*.62+6
+        h=len(lines)*fs*1.25+6
+        rad=math.radians(abs(angle))
+        bw=w*math.cos(rad)+h*math.sin(rad)
+        bh=w*math.sin(rad)+h*math.cos(rad)
+        px=(p['rt']-xr[0])/(xr[1]-xr[0])*width
+        py=(p['y']-yr[0])/(yr[1]-yr[0])*panel_height
+        # First use the nearest nonintersecting position; if the available
+        # manual viewport is too small, keep the label near the peak and use
+        # interactive zoom/hover rather than changing the requested limits.
+        # Keep x aligned to the apex for predictable placement on resize.
+        # Only shift horizontally at the axis boundaries.
+        edge_dx=min(max(px,bw/2+3),width-bw/2-3)-px
+        offsets=[(edge_dx,dy) for dy in range(0,141,10)]
+        offsets += [(edge_dx+dx,dy) for dx in (24,48,72,-24,-48) for dy in range(0,141,10)]
+        best=None
+        for dx,extra in offsets:
+            dy=bh/2+7+extra
+            cx=px+dx; cy=py+dy
+            box=(cx-bw/2-2,cy-bh/2-2,cx+bw/2+2,cy+bh/2+2)
+            if box[0]<0 or box[2]>width or box[3]>panel_height: continue
+            if any(box[0]<b[2] and box[2]>b[0] and box[1]<b[3] and box[3]>b[1] for b in boxes): continue
+            best=(dx,dy,box); break
+        if best is None:
+            dx=edge_dx; dy=bh/2+7
+            best=(dx,dy,(px+dx-bw/2,py+7,px+dx+bw/2,py+7+bh))
+        dx,dy,box=best; boxes.append(box)
+        out.add_annotation(x=p['rt'], y=p['y'], xref='x', yref='y',
+                           text='<br>'.join(escape(s) for s in lines),
+                           showarrow=True, arrowhead=0, ax=dx, ay=-dy,
+                           textangle=angle, font=dict(size=fs,color='#202020'),
+                           arrowcolor=p.get('color','#666666'), arrowwidth=.8,
+                           bgcolor='rgba(255,255,255,0.85)', align='center')
     return out

@@ -88,7 +88,7 @@ def uv_import_panel(dataset):
         lookup={x.source_id:x for x in traces}
         choice=st.selectbox('UV trace',list(lookup),format_func=lambda k:f'{lookup[k].sample_name} · {lookup[k].source_file}',key='uv_preview_trace')
         t=lookup[choice]; d=t.data
-        fig=go.Figure(go.Scattergl(x=d.time_min,y=d.signal_mau,mode='lines',name='UV',line={'width':1}))
+        fig=go.Figure(go.Scattergl(x=d.time_min,y=d.signal_mau,mode='lines',name='UV',line={'width':1,'color':'#28669b'}))
         fig.update_layout(xaxis_title='Time (min)',yaxis_title='Absorbance (mAU)',title=f'{t.sample_name} · {t.wavelength_nm or "?"} nm',height=400)
         # Associate labels only using an unambiguous matched integration report.
         def peak_labels(item, name=''):
@@ -102,7 +102,7 @@ def uv_import_panel(dataset):
                 y=float(np.interp(peak.rt_min,item.data.time_min,item.data.signal_mau))
                 result.append({'rt':peak.rt_min,'y':y,'label':f'{name}Peak {peak.peak_no}'})
             return result
-        labels=peak_labels(t)
+        labels=[dict(p,rt_only=True) for p in peak_labels(t)]
         for p in labels:
             fig.add_trace(go.Scatter(x=[p['rt']],y=[p['y']],mode='markers',showlegend=False,name=p['label']))
         if not labels: st.caption('RT labels require one unambiguously matched integration report.')

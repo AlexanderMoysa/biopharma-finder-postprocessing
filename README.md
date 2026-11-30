@@ -1,5 +1,7 @@
 # BioPharma Finder Post-processing
 
+**Version 0.4.14** — restores compact v0.4.11 chromatogram style with apex-anchored RT labels, white plot on dark UI, retaining v0.4.12 controls.
+
 **Version 0.4.12** — independent per-RAW and overall ID filters, expandable tables/chromatograms, manual RT and intensity limits, common-axis UV overlay, and RT/peptide labels in separate vertical lanes. Display settings do not alter mapping or calculations.
 
 **Version 0.4.11** — selected-peptide UV–MS mapping dialog, per-peak summary and detailed component associations, unassigned MS audit, annotated UV chromatograms, UV peak exclusions and recalculated area, statistics, reference-based multi-sample UV comparison, CSV/Excel/figure/batch exports. See [UV–MS mapping](docs/UV_MS_MAPPING.md). Existing BF Mapping quantitation and alignment are unchanged.
