@@ -29,7 +29,7 @@ def show_table(frame, *, table_id, **kwargs):
         st.info('No columns selected. Re-enable columns above to display the table.')
         return None
     if table_id.startswith('uv_'): kwargs.setdefault('key', 'table_grid_'+table_id)
-    return st.dataframe(frame,column_order=order,**kwargs)
+    return st.dataframe(frame.loc[:,order],column_order=order,**kwargs)
 
 
 def edit_table(frame, *, table_id, required=(), **kwargs):

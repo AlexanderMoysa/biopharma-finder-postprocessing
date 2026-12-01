@@ -1,5 +1,7 @@
 """Independent UV ingestion and inspection; peptide mapping is a separate dialog."""
 from __future__ import annotations
+from bpf_postprocess.ui.performance import cached
+from bpf_postprocess.ui.performance import lazy_download
 import hashlib
 import pandas as pd
 import streamlit as st
@@ -42,7 +44,7 @@ def _upload(label, types, key, parser):
 
 
 def _export(frame, key, filename):
-    st.download_button('Download CSV',frame.to_csv(index=False).encode('utf-8-sig'),filename,'text/csv',key=key)
+    lazy_download(st, 'Download CSV',lambda: frame.to_csv(index=False).encode('utf-8-sig'),filename,'text/csv',key=key)
 
 
 def uv_import_panel(dataset):
@@ -81,7 +83,7 @@ def uv_import_panel(dataset):
             if chosen=='Automatic': saved.pop(item.source_id,None)
             else: saved[item.source_id]=None if chosen=='Unassigned' else chosen
         st.session_state['uv_match_overrides']=saved
-    matched=match_uv(runs,integration,traces,st.session_state['uv_match_overrides'])
+    matched=cached(match_uv, runs,integration,traces,st.session_state['uv_match_overrides'])
     st.markdown('**UV–MS data matching**')
     show_table(matched.drop(columns=['integration_id','trace_id']),table_id='uv_matching',hide_index=True,width='stretch')
     _export(matched.drop(columns=['integration_id','trace_id']),'uv_matching_csv','uv_ms_matching.csv')
@@ -116,7 +118,7 @@ def uv_import_panel(dataset):
         labels=[dict(p,rt_only=True) for p in peak_labels(t)]
         if not labels: st.caption('RT labels require one unambiguously matched integration report.')
         xd,yd=data_range(d.time_min),data_range(d.signal_mau)
-        chromatogram_view('uv_trace_plot_'+choice,xd,yd,lambda x,y:add_peak_labels(fig,labels,x or xd,y))
+        chromatogram_view('uv_trace_plot_'+choice,xd,yd,lambda x,y:cached(add_peak_labels, fig,labels,x or xd,y))
         eligible=[k for k,v in lookup.items() if k!=choice and v.channel.casefold()==t.channel.casefold() and v.wavelength_nm==t.wavelength_nm]
         widget_options(st.session_state,'uv_overlay_'+choice,eligible,multiple=True)
         other=st.multiselect('Additional UV traces for common-axis overlay', eligible,
@@ -132,7 +134,7 @@ def uv_import_panel(dataset):
                 all_x.extend(z.time_min); all_y.extend(z.signal_mau)
             overlay.update_layout(title='UV trace comparison · common axes',xaxis_title='RT (min)',yaxis_title='Absorbance (mAU)')
             ox,oy=data_range(all_x),data_range(all_y)
-            chromatogram_view('uv_compare_'+choice,ox,oy,lambda x,y:add_peak_labels(overlay,overlay_labels,x or ox,y))
+            chromatogram_view('uv_compare_'+choice,ox,oy,lambda x,y:cached(add_peak_labels, overlay,overlay_labels,x or ox,y))
         with st.expander('Raw UV data points'):
             show_table(d,table_id='uv_trace_points',hide_index=True,width='stretch',height=300)
             _export(d,'uv_trace_csv','uv_trace.csv')

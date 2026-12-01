@@ -1,5 +1,8 @@
 """UI for UV-first matching, audit, and descriptive comparison statistics."""
 from __future__ import annotations
+from bpf_postprocess.ui.performance import plotly_html_bytes
+from bpf_postprocess.ui.performance import cached
+from bpf_postprocess.ui.performance import lazy_download
 import io
 import numpy as np
 import pandas as pd
@@ -42,7 +45,7 @@ def manual_controls(reference, targets, scope, tol, ambiguity, rerun_scope, targ
 
 def _download(frame,name,key):
     import streamlit as st
-    st.download_button('Download '+name+' CSV',csv_bytes(frame),name+'.csv','text/csv',key=key)
+    lazy_download(st, 'Download '+name+' CSV',lambda: cached(csv_bytes, frame),name+'.csv','text/csv',key=key)
 
 
 def _static_chart(data, kind, ext):
@@ -60,8 +63,8 @@ def _static_chart(data, kind, ext):
 def _chart_downloads(fig,data,kind,scope):
     import streamlit as st
     a,b,c=st.columns(3)
-    for col,ext in [(a,'png'),(b,'svg')]:col.download_button(ext.upper(),_static_chart(data,kind,ext),f'uv_comparison_{kind}.{ext}', 'image/svg+xml' if ext=='svg' else 'image/png',key='uv_cmp_chart_'+kind+ext+scope)
-    c.download_button('HTML',fig.to_html(include_plotlyjs=True).encode(),f'uv_comparison_{kind}.html','text/html',key='uv_cmp_chart_'+kind+'html'+scope)
+    for col,ext in [(a,'png'),(b,'svg')]:lazy_download(col, ext.upper(),lambda: cached(_static_chart, data,kind,ext),f'uv_comparison_{kind}.{ext}', 'image/svg+xml' if ext=='svg' else 'image/png',key='uv_cmp_chart_'+kind+ext+scope)
+    lazy_download(c, 'HTML',lambda: cached(plotly_html_bytes, fig),f'uv_comparison_{kind}.html','text/html',key='uv_cmp_chart_'+kind+'html'+scope)
 
 
 def statistics_panel(long,summary,ms_stats,sample_stats,group_stats,scope):
@@ -100,7 +103,7 @@ def statistics_panel(long,summary,ms_stats,sample_stats,group_stats,scope):
     st.markdown('**Replicates and sample groups**')
     st.caption('Sample ID identifies an experimental unit (use the same ID for technical injections); group summaries give equal weight to sample means. A Sample ID is not automatically a batch. SD/RSD undefined at n=1. Missing peaks excluded from means, n reported.')
     show_table(sample_stats,table_id='uv_cmp_sample_stats',hide_index=True,width='stretch');show_table(group_stats,table_id='uv_cmp_group_stats',hide_index=True,width='stretch')
-    st.download_button('Download statistical workbook',excel_bytes({'UV_Profile_Statistics':summary,'MS_Consistency_Statistics':ms_stats,'Sample_Replicates':sample_stats,'Group_Sample_Means':group_stats}),'uv_comparison_statistics.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key='uv_cmp_stats_xlsx_'+scope)
+    lazy_download(st, 'Download statistical workbook',lambda: cached(excel_bytes, {'UV_Profile_Statistics':summary,'MS_Consistency_Statistics':ms_stats,'Sample_Replicates':sample_stats,'Group_Sample_Means':group_stats}),'uv_comparison_statistics.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key='uv_cmp_stats_xlsx_'+scope)
 
 
 def integration_review(long, ref_name, traces, scope):
@@ -131,4 +134,4 @@ def integration_review(long, ref_name, traces, scope):
     if pd.notna(row.cross_sample_ms_rt_min):fig.add_vline(x=float(row.cross_sample_ms_rt_min),line_dash='dot',line_color='#777',annotation_text='Existing BF ID')
     fig.update_layout(template='plotly_white',xaxis=dict(title='Retention time (min)',range=[center-half,center+half]),yaxis_title='UV (mAU)',title='UV integration review · original signals')
     st.plotly_chart(fig,width='stretch',key='uv_cmp_review_plot_'+scope)
-    st.download_button('Review plot HTML',fig.to_html(include_plotlyjs=True).encode(),'uv_integration_review.html','text/html',key='uv_cmp_review_html_'+scope)
+    lazy_download(st, 'Review plot HTML',lambda: cached(plotly_html_bytes, fig),'uv_integration_review.html','text/html',key='uv_cmp_review_html_'+scope)

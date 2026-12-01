@@ -125,7 +125,7 @@ STATE_KEYS = frozenset({'run_labels','excluded_component_keys','excluded_peptide
 WIDGET_KEYS = frozenset({'comparison_reference_run','bf_source_table_choice','group_feature','uv_preview_trace',
     'uv_map_preview','uv_map_group_gap','uv_map_ms_count_level','uv_map_label_mode','uv_map_compare_tol','uv_map_compare_ms_tol','uv_map_compare_ambiguity','uv_cmp_review_width',
     'uv_al_bound','uv_al_tol','uv_al_gap','uv_al_fraction','uv_al_prom','uv_al_conf','uv_al_n','uv_al_batch_value'})
-WIDGET_PREFIXES = ('ss_connectivity_filter_','ss_reference_source','ss_chains_','ss_seq_','ss_verify_','ss_experiments_','ss_nr_','ss_r_','ss_respect_exclusions','ss_min_confidence','ss_rt_gap','ss_overlay_exp_','ss_overlay_complex_','ss_show_nr','ss_show_r','ss_cys1_','ss_cys2_','ss_note_','filter_','analysis_','comparison_targets_','id_type_selector_','id_type_overall_selector_',
+WIDGET_PREFIXES = ('ss_analysis_workers','ss_connectivity_filter_','ss_reference_source','ss_chains_','ss_seq_','ss_verify_','ss_experiments_','ss_nr_','ss_r_','ss_respect_exclusions','ss_min_confidence','ss_rt_gap','ss_overlay_exp_','ss_overlay_complex_','ss_show_nr','ss_show_r','ss_cys1_','ss_cys2_','ss_note_','filter_','analysis_','comparison_targets_','id_type_selector_','id_type_overall_selector_',
     'table_columns_','mapping_run_','map_seq_','map_confirm_','map_view_','map_protein','map_union_', 'map_setting_',
     'uv_override_','uv_overlay_','uv_map_raw_','uv_map_detail_peak_','uv_map_reference_','uv_map_targets_', 'uv_map_batch_',
     'uv_cmp_statistics_visible_','uv_cmp_review_visible_','uv_cmp_statistics_target_','uv_cmp_review_peak_', 'uv_al_batch_','uv_al_review_','uv_al_original_','uv_al_corrected_','uv_al_refs_')

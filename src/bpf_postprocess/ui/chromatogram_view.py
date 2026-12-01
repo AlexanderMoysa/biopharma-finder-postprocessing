@@ -1,5 +1,6 @@
 """Reusable independent RT/intensity range controls and native Plotly controls."""
 from __future__ import annotations
+from bpf_postprocess.ui.performance import cached
 from bpf_postprocess.reports.chromatogram_layout import axis_range, data_range
 
 
@@ -45,7 +46,7 @@ def chromatogram_view(key, x_defaults, y_defaults, build, *, secondary_defaults=
                        help='Fixed-size label layout; use the adaptive view for accurate placement after zoom.') if adaptive else True
     if not native:
         from streamlit.components.v1 import html
-        html(adaptive_chromatogram_html(fig),height=int(fig.layout.height or 560)+32,scrolling=False)
+        html(cached(adaptive_chromatogram_html, fig),height=int(fig.layout.height or 560)+32,scrolling=False)
     else:
         st.plotly_chart(fig,width='stretch',theme=None,key=key+'_figure',config={'scrollZoom':True,'displaylogo':False})
     counts=fig.layout.meta.get('peak_labels',{}) if isinstance(fig.layout.meta,dict) else {}

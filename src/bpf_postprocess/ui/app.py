@@ -13,6 +13,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from bpf_postprocess.ui.performance import cached, lazy_download, begin, show_monitor, plotly_html_bytes
 from bpf_postprocess.model import make_runs
 from bpf_postprocess.project import compact_ms_source, reopen_sources
 from bpf_postprocess.ui.project_panel import (project_panel, local_paths, replace_sources,
@@ -48,7 +49,7 @@ from bpf_postprocess.reports.exports import (
 
 st.set_page_config(page_title="BioPharma Finder Post-processing", layout="wide", page_icon="🧪")
 st.title("BioPharma Finder · Peptide Mapping")
-st.caption("v0.4.23 · Local analysis · multiple experiments and RAW runs · experimental PMF reader")
+st.caption("v0.4.24 · Local analysis · multiple experiments and RAW runs · experimental PMF reader")
 st.markdown(section_css(), unsafe_allow_html=True)
 st.markdown(mapping_button_css(), unsafe_allow_html=True)
 
@@ -57,12 +58,12 @@ def downloads(table: pd.DataFrame, base: str, *, title: str | None = None) -> No
     """Explicit download controls beside every table (not browser-grid toolbar)."""
     a,b = st.columns([1,1])
     with a:
-        st.download_button("⬇ Download CSV" if title is None else f"⬇ {title} CSV",
-                           data=csv_bytes(table), file_name=f"{base}.csv", mime="text/csv",
+        lazy_download(st, "⬇ Download CSV" if title is None else f"⬇ {title} CSV",
+                           data=lambda: cached(csv_bytes, table), file_name=f"{base}.csv", mime="text/csv",
                            key=f"csv_{base}")
     with b:
-        st.download_button("⬇ Download Excel" if title is None else f"⬇ {title} Excel",
-                           data=excel_bytes({base[:31]: table}), file_name=f"{base}.xlsx",
+        lazy_download(st, "⬇ Download Excel" if title is None else f"⬇ {title} Excel",
+                           data=lambda: cached(excel_bytes, {base[:31]: table}), file_name=f"{base}.xlsx",
                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                            key=f"xlsx_{base}")
 
@@ -161,79 +162,106 @@ def unidentified_component_editor(source: pd.DataFrame) -> None:
 
 with st.container(key="section_project"):
     project_panel()
+begin()
 
-# A normal page workspace sits above the unchanged analysis widget tree.
-# Only the main analysis container is visually hidden in page mode; its
-# widgets still render, so Streamlit does not discard selections on navigation.
-# No modal/scroll/position CSS is used.
+# Full-page workspaces must not execute the hidden main page. The last
+# rendered UV scope is session-local and belongs to the exact imported dataset.
+# Project reopen clears this transient scope; main rebuilds it once from the
+# restored filters and applied labels before displaying the UV workspace.
 uv_mapping_view = st.session_state.get(MAPPING_VIEW_KEY, 'main')
 if "dataset" not in st.session_state:
     uv_mapping_view = 'main'
     set_mapping_view('main')
 ss_open = bool(st.session_state.get('ss_workspace_open')) and 'dataset' in st.session_state
-if uv_mapping_view == 'page' or ss_open:
-    st.markdown('<style>.st-key-bpf_main_analysis {display:none!important;}</style>',
-                unsafe_allow_html=True)
 uv_mapping_page_slot = st.container()
+if ss_open:
+    dataset = st.session_state['dataset']
+    with uv_mapping_page_slot:
+        disulfide_page(dataset)
+    remember_settings(st.session_state)
+    show_monitor()
+    st.stop()
+context = st.session_state.get('_perf_uv_context')
+if uv_mapping_view == 'page' and context is not None and context[0] is st.session_state.get('dataset'):
+    dataset, analysis_selected, comparison_catalog = context
+    with uv_mapping_page_slot:
+        with st.container(key="section_uv_mapping"):
+            open_uv_mapping_page(analysis_selected, comparison_catalog, dataset)
+    remember_settings(st.session_state)
+    show_monitor()
+    st.stop()
+if uv_mapping_view == 'page':
+    # One-time restoration of the saved analysis scope, not every UI event.
+    st.markdown('<style>.st-key-bpf_main_analysis {display:none!important;}</style>', unsafe_allow_html=True)
 with st.container(key="bpf_main_analysis"):
     with st.container(key="section_import"):
-        with st.expander("Import experiments · MS and UV data", expanded="dataset" not in st.session_state):
-            st.markdown("**1 · BioPharma Finder data**")
-            uploaded = st.file_uploader("BioPharma Finder CSV, .resultsbpf or compact PMF ZIP",
-                                        type=["csv", "resultsbpf", "zip"], accept_multiple_files=True,
-                                            key=f"ms_upload_{st.session_state.get('_project_import_generation',0)}",
-                                        help="Upload BF CSV alone, PMF/resultsbpf alone, or BOTH matching files for one "
-                                             "experiment. Matching PMF + CSV are validated and enriched without duplicate rows.")
-            st.info("Files are processed locally. For complete BioPharma Finder metadata, upload "
-                    "both the matching .resultsbpf (or compact PMF ZIP) and its original CSV. "
-                    "The app verifies each component and keeps precise PMF signals plus CSV annotations. "
-                    "No files are uploaded to GitHub.")
-            local_ms=st.text_area("Or import MS files by local path (one per line)", key="_project_ui_ms_paths",
-                help="Local Streamlit server paths; actual full paths are saved in the project.")
-            if st.button("Import selected files", type="primary", disabled=not uploaded and not local_ms.strip()):
-                with st.spinner("Reading components and RAW runs..."):
-                    try:
-                        with tempfile.TemporaryDirectory(prefix="bf_app_") as tmp:
-                            paths=[]
-                            origins=[]
-                            for i,obj in enumerate(uploaded):
-                                path=Path(tmp) / f"upload_{i}" / Path(obj.name).name
-                                path.parent.mkdir(parents=True,exist_ok=True)
-                                with path.open("wb") as fp:
-                                    while chunk := obj.read(1024*1024):
-                                        fp.write(chunk)
-                                obj.seek(0)
-                                paths.append(path)
-                                origins.append(None)
-                            for path in local_paths(local_ms,"ms"):
-                                paths.append(path); origins.append(str(path))
-                            sources=[compact_ms_source(path,origin) for path,origin in zip(paths,origins)]
-                            dataset,_=reopen_sources(sources)
-                        replace_sources(st.session_state,"ms",sources)
-                        # New experiment inputs should not inherit filters for the previous run set.
-                        for k in ("filter_samples","filter_preparation","filter_raw_runs","comparison_reference_run","analysis_feature_plot","group_feature"):
-                            st.session_state.pop(k,None)
-                            st.session_state.get("_project_widget_memory",{}).pop(k,None)
-                        st.session_state.pop("_project_option_catalog",None)
-                        st.session_state["dataset"]=dataset
-                        st.session_state.pop("uv_comparison_manual",None)
-                        st.session_state.pop("ss_analysis_signature",None)
-                        st.session_state["run_labels"]=dataset.runs[[
-                            "experiment","raw_file","sample","sample_group","preparation","replicate"
-                        ]].copy().fillna("")
-                        st.session_state["excluded_component_keys"]=set()
-                        st.session_state["excluded_peptide_features"]=set()
-                        st.session_state["peptide_select_version"]=0
-                        st.session_state["select_version"]=0
-                        st.session_state["comparison_session_epoch"] = st.session_state.get("comparison_session_epoch",0)+1
-                        st.success(f"Imported {len(dataset.experiments)} experiment(s), {len(dataset.runs)} RAW run(s)")
-                    except Exception as exc:
-                        st.error(f"Import failed: {exc}")
+        show_import = 'dataset' not in st.session_state or st.checkbox(
+            "Show import / UV alignment tools", key="analysis_show_import_tools",
+            help="Open to import new sources, review UV matching or edit RT alignment. Close when finished to avoid unnecessary graph and table preparation.")
+        if show_import:
+            with st.expander("Import experiments · MS and UV data", expanded="dataset" not in st.session_state):
+                st.markdown("**1 · BioPharma Finder data**")
+                uploaded = st.file_uploader("BioPharma Finder CSV, .resultsbpf or compact PMF ZIP",
+                                            type=["csv", "resultsbpf", "zip"], accept_multiple_files=True,
+                                                key=f"ms_upload_{st.session_state.get('_project_import_generation',0)}",
+                                            help="Upload BF CSV alone, PMF/resultsbpf alone, or BOTH matching files for one "
+                                                 "experiment. Matching PMF + CSV are validated and enriched without duplicate rows.")
+                st.info("Files are processed locally. For complete BioPharma Finder metadata, upload "
+                        "both the matching .resultsbpf (or compact PMF ZIP) and its original CSV. "
+                        "The app verifies each component and keeps precise PMF signals plus CSV annotations. "
+                        "No files are uploaded to GitHub.")
+                local_ms=st.text_area("Or import MS files by local path (one per line)", key="_project_ui_ms_paths",
+                    help="Local Streamlit server paths; actual full paths are saved in the project.")
+                if st.button("Import selected files", type="primary", disabled=not uploaded and not local_ms.strip()):
+                    with st.spinner("Reading components and RAW runs..."):
+                        try:
+                            with tempfile.TemporaryDirectory(prefix="bf_app_") as tmp:
+                                paths=[]
+                                origins=[]
+                                for i,obj in enumerate(uploaded):
+                                    path=Path(tmp) / f"upload_{i}" / Path(obj.name).name
+                                    path.parent.mkdir(parents=True,exist_ok=True)
+                                    with path.open("wb") as fp:
+                                        while chunk := obj.read(1024*1024):
+                                            fp.write(chunk)
+                                    obj.seek(0)
+                                    paths.append(path)
+                                    origins.append(None)
+                                for path in local_paths(local_ms,"ms"):
+                                    paths.append(path); origins.append(str(path))
+                                sources=[compact_ms_source(path,origin) for path,origin in zip(paths,origins)]
+                                dataset,_=reopen_sources(sources)
+                            replace_sources(st.session_state,"ms",sources)
+                            # New experiment inputs should not inherit filters for the previous run set.
+                            for k in ("filter_samples","filter_preparation","filter_raw_runs","comparison_reference_run","analysis_feature_plot","group_feature"):
+                                st.session_state.pop(k,None)
+                                st.session_state.get("_project_widget_memory",{}).pop(k,None)
+                            st.session_state.pop("_project_option_catalog",None)
+                            st.session_state["dataset"]=dataset
+                            # Keep import tools visible until the user finishes UV import.
+                            if "analysis_show_import_tools" not in st.session_state:
+                                st.session_state["analysis_show_import_tools"]=True
+                            st.session_state.pop("_perf_uv_context",None)
+                            st.session_state.pop("_perf_cache",None)
+                            st.session_state.pop("uv_comparison_manual",None)
+                            st.session_state.pop("ss_analysis_signature",None)
+                            st.session_state["run_labels"]=dataset.runs[[
+                                "experiment","raw_file","sample","sample_group","preparation","replicate"
+                            ]].copy().fillna("")
+                            st.session_state["excluded_component_keys"]=set()
+                            st.session_state["excluded_peptide_features"]=set()
+                            st.session_state["peptide_select_version"]=0
+                            st.session_state["select_version"]=0
+                            st.session_state["comparison_session_epoch"] = st.session_state.get("comparison_session_epoch",0)+1
+                            st.success(f"Imported {len(dataset.experiments)} experiment(s), {len(dataset.runs)} RAW run(s)")
+                        except Exception as exc:
+                            st.error(f"Import failed: {exc}")
 
-            st.divider()
-            uv_import_panel(st.session_state.get("dataset"))
+                st.divider()
+                uv_import_panel(st.session_state.get("dataset"))
 
     if "dataset" not in st.session_state:
+        show_monitor()
         st.write("Upload one or more experiments above. A BioPharma Finder file may contain several RAW runs.")
         st.stop()
 
@@ -308,7 +336,7 @@ with st.container(key="bpf_main_analysis"):
     selected_id_types_overall = id_type_selector(id_filter_source, "id_type_overall", "ID Type (overall BF experiment)", ["Full", "MS2", "Both", "NoID"])
     if UNAVAILABLE_ID_TYPE in selected_id_types or UNAVAILABLE_ID_TYPE in selected_id_types_overall:
         st.sidebar.caption("Unavailable is not NoID; missing source values are kept separately.")
-    filtered=filter_components(raw,samples=selected_samples,preparations=selected_preps, identified=which_id,
+    filtered=cached(filter_components, raw,samples=selected_samples,preparations=selected_preps, identified=which_id,
                                peptide_query=peptide_q,modification_query=mod_q,min_area=min_area,
                                min_confidence_pct=min_conf,id_types=selected_id_types,id_types_overall=selected_id_types_overall).reset_index(drop=True)
 
@@ -341,23 +369,25 @@ with st.container(key="bpf_main_analysis"):
         ]
         selectable=selectable[[c for c in preferred_cols if c in selectable.columns] +
                               [c for c in selectable.columns if c not in preferred_cols]]
-        editor=edit_table(selectable,table_id="component_explorer",required=("Selected",),hide_index=True,width="stretch",height=390,
-                              disabled=[c for c in selectable.columns if c!="Selected"],
-                              column_config={"Selected":st.column_config.CheckboxColumn("Use in analysis",required=True)},
-                              key=f"components_{signature}")
-        act_a,act_b,act_c=st.columns(3)
-        if act_a.button("Apply selection",type="primary"):
-            st.session_state["excluded_component_keys"]=update_exclusions(filtered,editor["Selected"],excluded)
-            st.session_state["select_version"]=st.session_state.get("select_version",0)+1
-            st.rerun()
-        if act_b.button("Select all visible"):
-            excluded.difference_update(component_keys(filtered).tolist())
-            st.session_state["select_version"]=st.session_state.get("select_version",0)+1
-            st.rerun()
-        if act_c.button("Deselect all visible"):
-            excluded.update(component_keys(filtered).tolist())
-            st.session_state["select_version"]=st.session_state.get("select_version",0)+1
-            st.rerun()
+        if st.checkbox("Show component selection table", value=True, key="analysis_show_components",
+                       help="Hide the large editor when working with comparison tables. Applied component exclusions are retained."):
+            editor=edit_table(selectable,table_id="component_explorer",required=("Selected",),hide_index=True,width="stretch",height=390,
+                                  disabled=[c for c in selectable.columns if c!="Selected"],
+                                  column_config={"Selected":st.column_config.CheckboxColumn("Use in analysis",required=True)},
+                                  key=f"components_{signature}")
+            act_a,act_b,act_c=st.columns(3)
+            if act_a.button("Apply selection",type="primary"):
+                st.session_state["excluded_component_keys"]=update_exclusions(filtered,editor["Selected"],excluded)
+                st.session_state["select_version"]=st.session_state.get("select_version",0)+1
+                st.rerun()
+            if act_b.button("Select all visible"):
+                excluded.difference_update(component_keys(filtered).tolist())
+                st.session_state["select_version"]=st.session_state.get("select_version",0)+1
+                st.rerun()
+            if act_c.button("Deselect all visible"):
+                excluded.update(component_keys(filtered).tolist())
+                st.session_state["select_version"]=st.session_state.get("select_version",0)+1
+                st.rerun()
 
         selected=selected_rows(filtered,excluded)
         st.caption(f"**Applied component selection:** {len(selected):,} of {len(filtered):,} visible rows. "
@@ -369,8 +399,8 @@ with st.container(key="bpf_main_analysis"):
 
         # Audit view: all columns/rows exactly as originally exported by BioPharma
         # Finder, NOT recalculated from PMF and NOT affected by peptide checkboxes.
-        if source_csv_tables:
-            with st.expander("Original BioPharma Finder CSV · all source columns (audit)"):
+        if source_csv_tables and st.checkbox("Show original BF CSV audit", key="analysis_show_source_audit"):
+            with st.expander("Original BioPharma Finder CSV · all source columns (audit)", expanded=True):
                 st.caption("Preserves all original BF CSV columns, including condition ratios and %CV. "
                            "This is the original unfiltered export, not an analytical selection.")
                 source_exp = st.selectbox("Original BF CSV experiment", list(source_csv_tables),
@@ -385,11 +415,22 @@ with st.container(key="bpf_main_analysis"):
     # Peptide selection is one shared set across all analysis tabs and RAW runs.
     excluded_peptides = st.session_state.setdefault("excluded_peptide_features",set())
     analysis_selected = apply_peptide_exclusions(selected,excluded_peptides)
-    peptide_candidates = peptide_inventory(selected)
 
     # RAW selection remains based on component-selected rows so that deselected
     # peptides can be reselected without losing their RAW runs from the picker.
-    comparison_catalog = run_catalog(selected)
+    comparison_catalog = cached(run_catalog, selected)
+    st.session_state['_perf_uv_context']=(dataset, analysis_selected, comparison_catalog)
+    if uv_mapping_view == 'page':
+        with uv_mapping_page_slot:
+            with st.container(key="section_uv_mapping"):
+                open_uv_mapping_page(analysis_selected, comparison_catalog, dataset)
+        remember_settings(st.session_state)
+        show_monitor()
+        st.stop()
+    module = st.radio("Analysis section", ["Peptide comparison", "Multi-sample & replicates", "Modifications", "Unidentified", "Export report"],
+                      horizontal=True, key="analysis_active_module")
+    need_comparison = module in ("Peptide comparison", "Multi-sample & replicates", "Export report")
+    peptide_candidates = cached(peptide_inventory, selected) if module in ("Modifications", "Export report") else None
     comparison_reference = None
     comparison_targets = []
     selected_run_ids = []
@@ -442,32 +483,37 @@ with st.container(key="bpf_main_analysis"):
                              width="stretch", hide_index=True)
                 # Select run scope BEFORE peptide exclusion. Even if all identified
                 # features in a RAW are unchecked, keep the RAW available for reselecting.
-                comparison_data_candidates = select_comparison_runs(selected, comparison_reference, comparison_targets)
-                comparison_data = apply_peptide_exclusions(comparison_data_candidates, excluded_peptides)
-                comparison_matrix = compare_runs(comparison_data, run_ids=selected_run_ids)
-                if not comparison_matrix.empty:
-                    existing_columns = [c for c in selected_run_ids if c in comparison_matrix.columns]
-                    comparison_matrix = comparison_matrix[["feature", *existing_columns]]
-                comparison_wide_candidates = annotated_area_matrix(selected, comparison_reference, comparison_targets)
-                comparison_labeled_candidates = run_labeled_reference_matrix(selected, comparison_reference, comparison_targets)
-                comparison_details_candidates = detailed_component_records(selected, comparison_reference, comparison_targets)
-                comparison_summary_candidates = detailed_reference_comparison(selected, comparison_reference, comparison_targets)
-                # Derived tables use the same BF identification exclusion key, without
-                # deleting candidate rows needed to re-select peptides in any tab.
-                comparison_wide = filter_peptide_table(comparison_wide_candidates, excluded_peptides)
-                comparison_labeled = filter_peptide_table(comparison_labeled_candidates, excluded_peptides)
-                comparison_details = filter_peptide_table(comparison_details_candidates, excluded_peptides)
-                comparison_summary = filter_peptide_table(comparison_summary_candidates, excluded_peptides)
-                comparison_areas = long_peptide_areas(comparison_data)
+                if need_comparison:
+                    comparison_data_candidates = select_comparison_runs(selected, comparison_reference, comparison_targets)
+                    comparison_data = apply_peptide_exclusions(comparison_data_candidates, excluded_peptides)
+                    comparison_matrix = cached(compare_runs, comparison_data, run_ids=selected_run_ids)
+                    if not comparison_matrix.empty:
+                        existing_columns = [c for c in selected_run_ids if c in comparison_matrix.columns]
+                        comparison_matrix = comparison_matrix[["feature", *existing_columns]]
+                    if module in ("Peptide comparison", "Export report"):
+                        comparison_wide_candidates = cached(annotated_area_matrix, selected, comparison_reference, comparison_targets)
+                    if module in ("Multi-sample & replicates", "Export report"):
+                        comparison_labeled_candidates = cached(run_labeled_reference_matrix, selected, comparison_reference, comparison_targets)
+                    if module in ("Peptide comparison", "Export report"):
+                        comparison_details_candidates = cached(detailed_component_records, selected, comparison_reference, comparison_targets)
+                    else: comparison_details_candidates = pd.DataFrame()
+                    if module in ("Multi-sample & replicates", "Export report"):
+                        comparison_summary_candidates = cached(detailed_reference_comparison, selected, comparison_reference, comparison_targets)
+                    else: comparison_summary_candidates = pd.DataFrame()
+                    # Derived tables use the same BF identification exclusion key, without
+                    # deleting candidate rows needed to re-select peptides in any tab.
+                    comparison_wide = filter_peptide_table(comparison_wide_candidates, excluded_peptides)
+                    comparison_labeled = filter_peptide_table(comparison_labeled_candidates, excluded_peptides)
+                    comparison_details = filter_peptide_table(comparison_details_candidates, excluded_peptides)
+                    comparison_summary = filter_peptide_table(comparison_summary_candidates, excluded_peptides)
+                    comparison_areas = cached(long_peptide_areas, comparison_data)
 
-    areas=long_peptide_areas(analysis_selected)
-    mods=modification_areas(analysis_selected)
-    unknown=unidentified_summary(analysis_selected)
+    if module in ("Modifications", "Export report"):
+        mods=cached(modification_areas, analysis_selected)
+    if module in ("Unidentified", "Export report"):
+        unknown=cached(unidentified_summary, analysis_selected)
 
-    peptide_tab,comparison_tab,mod_tab,unknown_tab,report_tab=st.tabs([
-        "Peptide comparison","Multi-sample & replicates","Modifications","Unidentified","Export report"
-    ])
-    with peptide_tab:
+    if module == "Peptide comparison":
         st.write("**Only your chosen RAW runs** are shown below. Rows are matched using the full "
                  "BF peptide identification. MS areas are summed for duplicate components/charge "
                  "states; displayed RT is from the largest-area component per run. "
@@ -500,14 +546,14 @@ with st.container(key="bpf_main_analysis"):
                          title=feature, labels={"ms_area": "MS Area", "raw_file": "RAW run"})
             st.plotly_chart(fig, width="stretch")
             downloads(plot_data, "selected_peptide_areas")
-            st.download_button("⬇ Figure PNG", static_bar_figure_bytes(plot_data, feature, "png"),
+            lazy_download(st, "⬇ Figure PNG", lambda: cached(static_bar_figure_bytes, plot_data, feature, "png"),
                                "peptide_comparison.png", "image/png")
-            st.download_button("⬇ Figure SVG", static_bar_figure_bytes(plot_data, feature, "svg"),
+            lazy_download(st, "⬇ Figure SVG", lambda: cached(static_bar_figure_bytes, plot_data, feature, "svg"),
                                "peptide_comparison.svg", "image/svg+xml")
-            st.download_button("⬇ Interactive HTML", fig.to_html(include_plotlyjs=True).encode("utf-8"),
+            lazy_download(st, "⬇ Interactive HTML", lambda: cached(plotly_html_bytes, fig),
                                "peptide_comparison.html", "text/html")
 
-    with comparison_tab:
+    elif module == "Multi-sample & replicates":
         st.write("**Reference and comparison RAW files are selected in section 3 above.** "
                  "The table includes peptide sequence, modification, site, positions, protein, "
                  "reference/comparison areas, RT, m/z, charge, confidence and fold change. "
@@ -551,14 +597,14 @@ with st.container(key="bpf_main_analysis"):
                              labels={"x": "RAW run", "y": "Identification", "color": "log10(Area+1)"})
             heat.update_layout(height=min(1100, max(350, 22 * len(heatmap_log))))
             st.plotly_chart(heat, width="stretch")
-            st.download_button("⬇ Heatmap HTML", heat.to_html(include_plotlyjs=True).encode("utf-8"),
+            lazy_download(st, "⬇ Heatmap HTML", lambda: cached(plotly_html_bytes, heat),
                                "area_heatmap.html", "text/html")
             ha, hb = st.columns(2)
             with ha:
-                st.download_button("⬇ Heatmap PNG", heatmap_figure_bytes(comparison_matrix, "png"),
+                lazy_download(st, "⬇ Heatmap PNG", lambda: cached(heatmap_figure_bytes, comparison_matrix, "png"),
                                    "area_heatmap.png", "image/png")
             with hb:
-                st.download_button("⬇ Heatmap SVG", heatmap_figure_bytes(comparison_matrix, "svg"),
+                lazy_download(st, "⬇ Heatmap SVG", lambda: cached(heatmap_figure_bytes, comparison_matrix, "svg"),
                                    "area_heatmap.svg", "image/svg+xml")
             downloads(comparison_matrix, "selected_heatmap_source_areas", title="Heatmap data")
         st.write("**Replicate statistics** — based only on your selected RAW runs; "
@@ -566,7 +612,7 @@ with st.container(key="bpf_main_analysis"):
         group_by = st.radio("Group replicates by", ["sample", "sample_group"],
                             format_func=lambda x: "Sample ID" if x == "sample" else "Group (DS/DP/stressed/control)",
                             horizontal=True,key="analysis_group_by")
-        stats = replicate_statistics(comparison_data, by=group_by)
+        stats = cached(replicate_statistics, comparison_data, by=group_by)
         show_table(stats, table_id="replicate_statistics", width="stretch", hide_index=True, height=300)
         downloads(stats, "selected_replicate_stats", title="Replicate statistics")
         if not comparison_areas.empty:
@@ -576,13 +622,13 @@ with st.container(key="bpf_main_analysis"):
             groupfig = px.bar(group_data, x="sample", y="ms_area", color="preparation", barmode="group",
                               hover_data=["raw_file", "experiment"], title=chosen_feature)
             st.plotly_chart(groupfig, width="stretch")
-            st.download_button("⬇ Grouped plot PNG", simple_bar_figure_bytes(
+            lazy_download(st, "⬇ Grouped plot PNG", lambda: cached(simple_bar_figure_bytes, 
                 group_data, "raw_file", "ms_area", "Grouped peptide areas", "png"),
                 "grouped_peptide_areas.png", "image/png")
-            st.download_button("⬇ Grouped plot HTML", groupfig.to_html(include_plotlyjs=True).encode("utf-8"),
+            lazy_download(st, "⬇ Grouped plot HTML", lambda: cached(plotly_html_bytes, groupfig),
                                "grouped_peptide_areas.html", "text/html")
 
-    with mod_tab:
+    elif module == "Modifications":
         st.write("BF modification labels and MS Area per RAW run. The native PMF reader derives most labels and "
                  "peptide sequences from identification text, but does **not** reconstruct disulfide sites or connectivity.")
         if selected["source_type"].eq("resultsbpf").any():
@@ -603,7 +649,7 @@ with st.container(key="bpf_main_analysis"):
         widget_options(st.session_state,"analysis_ptm_targets",possible,multiple=True)
         targets=st.multiselect("PTM labels to include in denominator and show as modified",
                                possible,default=[x for x in DEFAULT_PTMS if x in possible],key="analysis_ptm_targets")
-        fractions=modification_fractions(analysis_selected,targets)
+        fractions=cached(modification_fractions, analysis_selected,targets)
         show_table(fractions, table_id="modification_fractions",width="stretch",hide_index=True,height=280)
         downloads(fractions,"relative_modification_ms_area",title="Relative modification")
         st.caption("If no unmodified reference identification exists for a backbone/run, the percentage is blank; "
@@ -640,7 +686,7 @@ with st.container(key="bpf_main_analysis"):
                 )
                 st.plotly_chart(fig_mod, width="stretch")
 
-    with unknown_tab:
+    elif module == "Unidentified":
         st.write("Unknown components have no peptide identification, so they are selected "
                  "**individually** (experiment + RAW + component number), not by peptide ID.")
         unidentified_component_editor(filtered)
@@ -650,7 +696,7 @@ with st.container(key="bpf_main_analysis"):
         unknown_rows=analysis_selected.loc[~analysis_selected["identified"]].copy()
         downloads(unknown_rows,"unidentified_components",title="Selected unknown components")
 
-    with report_tab:
+    elif module == "Export report":
         st.write("**Review peptide selection before export.** All peptides are selected by default; "
                  "changes made here apply to all analytical tabs and the report.")
         peptide_table_editor(peptide_candidates,"export_report",height=310)
@@ -682,24 +728,17 @@ with st.container(key="bpf_main_analysis"):
         # regardless of active filters/checkboxes. Their names start with BF_ .
         for bf_experiment, bf_table in source_csv_tables.items():
             tables[f"BF_{bf_experiment}"] = bf_table
-        st.download_button("⬇ Download full Excel report",excel_bytes(tables),
+        lazy_download(st, "⬇ Download full Excel report",lambda: cached(excel_bytes, tables),
                            file_name="biopharma_postprocessing_report.xlsx",
                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         downloads(analysis_selected,"report_selected_components",title="Report components")
 
     st.caption("Experimental research software. Validate native PMF and quantitative metrics against BioPharma Finder CSV exports.")
 
-# The two entry buttons share a single view. A requested compact dialog is
-# opened once; closing it with Streamlit's X leaves the main page available.
-if ss_open:
-    with uv_mapping_page_slot:
-        disulfide_page(dataset)
-elif uv_mapping_view == 'page':
-    with uv_mapping_page_slot:
-        with st.container(key="section_uv_mapping"):
-            open_uv_mapping_page(analysis_selected, comparison_catalog, dataset)
-elif uv_mapping_view == 'dialog':
+# A requested compact modal is opened once; the main page remains available.
+if uv_mapping_view == 'dialog':
     set_mapping_view('main')
     open_uv_mapping_dialog(analysis_selected, comparison_catalog, dataset)
 
 remember_settings(st.session_state)
+show_monitor()

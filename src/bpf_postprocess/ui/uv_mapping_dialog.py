@@ -1,5 +1,7 @@
 """Scrollable UV–MS workspace and native compact dialog; shared analytical content."""
 from __future__ import annotations
+from bpf_postprocess.ui.performance import cached
+from bpf_postprocess.ui.performance import lazy_download
 import hashlib
 import io
 import re
@@ -24,17 +26,17 @@ from bpf_postprocess.reports.uv_ms_figures import chromatogram_plot,chromatogram
 
 def _downloads(frame,name,key):
     a,b=st.columns(2)
-    a.download_button('Download CSV',csv_bytes(frame),name+'.csv','text/csv',key=key+'_csv')
-    b.download_button('Download Excel',excel_bytes({name:frame}),name+'.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key=key+'_xlsx')
+    lazy_download(a, 'Download CSV',lambda: cached(csv_bytes, frame),name+'.csv','text/csv',key=key+'_csv')
+    lazy_download(b, 'Download Excel',lambda: cached(excel_bytes, {name:frame}),name+'.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key=key+'_xlsx')
 
 
 def _slug(s): return re.sub(r'[^A-Za-z0-9._-]+','_',s)[:110]
 
 
 def _tables(mapping, gap=.035):
-    components, groups, cs, gs = ms_association(mapping,gap)
+    components, groups, cs, gs = cached(ms_association, mapping,gap)
     return {'UV_Peak_Summary':mapping.peaks,'MS_Peptides_by_Peak':mapping.peptides,
-            'UV_MS_Components':mapping.components,'Unassigned_MS':mapping.unassigned,'Association_Statistics':association_statistics(mapping.peaks),
+            'UV_MS_Components':mapping.components,'Unassigned_MS':mapping.unassigned,'Association_Statistics':cached(association_statistics, mapping.peaks),
             'MS_Association_Components':components,'MS_Association_Groups':groups,'MS_Component_Statistics':cs,'MS_Group_Statistics':gs}
 
 
@@ -89,7 +91,7 @@ def render_uv_mapping(selected, catalog, dataset, *, rerun_scope):
         st.info('Import UV Integration XLS/XLSX data in the import panel.'); return
     im={x.source_id:x for x in integration}; tm={x.source_id:x for x in traces}
     runs=[run_key(*r) for r in dataset.runs[['experiment','raw_file']].drop_duplicates().itertuples(index=False,name=None)]
-    matched=match_uv(runs,integration,traces,st.session_state.get('uv_match_overrides',{}))
+    matched=cached(match_uv, runs,integration,traces,st.session_state.get('uv_match_overrides',{}))
     saved=st.session_state.get('uv_alignment_applied',{})
     allowed={(r.experiment,r.raw_file):r for r in catalog.itertuples(index=False)}
     preview=st.checkbox('Allow unconfirmed alignment (preview only)',value=False,key='uv_map_preview')
@@ -113,9 +115,12 @@ def render_uv_mapping(selected, catalog, dataset, *, rerun_scope):
     sig=_id(list(options),st.session_state.get('comparison_session_epoch',0))
     chosen=st.selectbox('Review sample / RAW',list(options),format_func=label,key='uv_map_raw_'+sig)
     exclusions=st.session_state.setdefault('uv_peak_exclusions',{})
+    mappings={}
     def build(k):
-        r,v,_=options[k]; rows=selected.loc[selected.experiment.eq(r.experiment)&selected.raw_file.eq(r.raw_file)]
-        return map_uv_ms(rows,im[r.integration_id],v['delay'],experiment=r.experiment,raw_file=r.raw_file,confirmed=v['confirmed'],trace=tm.get(r.trace_id),exclusions=exclusions.get(k,{}))
+        if k not in mappings:
+            r,v,_=options[k]; rows=selected.loc[selected.experiment.eq(r.experiment)&selected.raw_file.eq(r.raw_file)]
+            mappings[k]=cached(map_uv_ms, rows,im[r.integration_id],v['delay'],experiment=r.experiment,raw_file=r.raw_file,confirmed=v['confirmed'],trace=tm.get(r.trace_id),exclusions=exclusions.get(k,{}))
+        return mappings[k]
     r,v,cat=options[chosen]; result=build(chosen)
     if not v['confirmed']: st.warning('Provisional MS alignment. MS associations are for inspection only; UV-only ratios remain available, but integration-review evidence requires confirmed delays.')
     p=result.peaks
@@ -137,7 +142,7 @@ def render_uv_mapping(selected, catalog, dataset, *, rerun_scope):
     st.caption('Exclusion changes only UV-area denominators and comparison eligibility, not MS selection or BF coverage. No selected ID does not prove a peak is non-peptidic. MS Area fractions are not UV purity or molar abundance. Minor identified association means selected identified MS Area is ≤50% of all selected MS Area in the peak. With unidentified components filtered out, this is a selected-only statistic.')
     _downloads(grid,'uv_peak_summary','uv_map_summary')
     if not p.uv_area_valid.all(): st.warning('Invalid/negative UV areas retained in the audit but omitted from recalculated area percentages.')
-    stats=association_statistics(p)
+    stats=cached(association_statistics, p)
     n=int((p.included&p.main_ms_peptide.ne('')).sum()); total=int(p.included.sum()); area=p.loc[p.included&p.main_ms_peptide.ne(''),'recalculated_uv_area_pct'].sum(min_count=1)
     a,b,c=st.columns(3); a.metric('Included UV peaks',total); b.metric('With selected MS IDs',f'{n}/{total}'); c.metric('Associated included UV area',f'{area:.2f}%' if pd.notna(area) else ('0.00%' if total else 'N/A'))
     a,b=st.columns(2)
@@ -145,9 +150,9 @@ def render_uv_mapping(selected, catalog, dataset, *, rerun_scope):
     b.plotly_chart(statistics_plot(stats,'included_uv_area_pct','Included UV peak area'),width='stretch',key='uv_map_area')
     show_table(stats,table_id='uv_map_stats',hide_index=True,width='stretch')
     a,b=st.columns(2)
-    for col,ext in [(a,'png'),(b,'svg')]: col.download_button('Statistics '+ext.upper(),statistics_bytes(stats,ext),f'uv_ms_statistics.{ext}',f'image/{"svg+xml" if ext=="svg" else ext}',key='uv_stat_'+ext)
+    for col,ext in [(a,'png'),(b,'svg')]: lazy_download(col, 'Statistics '+ext.upper(),lambda: cached(statistics_bytes, stats,ext),f'uv_ms_statistics.{ext}',f'image/{"svg+xml" if ext=="svg" else ext}',key='uv_stat_'+ext)
     st.markdown('**MS association summary · selected MS data**')
-    ms_components, ms_groups, component_stats, group_stats=ms_association(result,gap)
+    ms_components, ms_groups, component_stats, group_stats=cached(ms_association, result,gap)
     level=st.radio('Count MS peaks by',['RT groups','Individual components'],horizontal=True,key='uv_map_ms_count_level')
     ms_stats,count_field=(group_stats,'group_count') if level=='RT groups' else (component_stats,'component_count')
     selected_stats=ms_stats.loc[ms_stats.category.eq(INCLUDED)].iloc[0]
@@ -174,7 +179,7 @@ def render_uv_mapping(selected, catalog, dataset, *, rerun_scope):
     a,b=st.columns(2)
     for col,ext in [(a,'png'),(b,'svg')]:
         chart_stats=ms_stats[['category',count_field]].merge(component_stats[['category','ms_area_pct']],on='category')
-        col.download_button('MS statistics '+ext.upper(),statistics_bytes(chart_stats,ext,fields=(count_field,'ms_area_pct'),titles=('Selected MS count','Selected MS Area (%)')),f'ms_association_statistics.{ext}',f'image/{"svg+xml" if ext=="svg" else ext}',key='uv_map_ms_stat_'+ext)
+        lazy_download(col, 'MS statistics '+ext.upper(),lambda: cached(statistics_bytes, chart_stats,ext,fields=(count_field,'ms_area_pct'),titles=('Selected MS count','Selected MS Area (%)')),f'ms_association_statistics.{ext}',f'image/{"svg+xml" if ext=="svg" else ext}',key='uv_map_ms_stat_'+ext)
     st.markdown('**Annotated UV chromatogram**')
     trace=tm.get(r.trace_id)
     st.caption('RT and peptide labels above UV apices; shifted labels have leader lines. Full identifications are available on hover and in the table. Use manual RT limits for dense regions.')
@@ -182,10 +187,10 @@ def render_uv_mapping(selected, catalog, dataset, *, rerun_scope):
     if trace is None: st.info('Raw UV trace missing; integration mapping is available but no chromatogram can be drawn.')
     else:
         fig,xr,yr=chromatogram_view('uv_map_chrom_'+chosen,data_range(trace.data.time_min),data_range(trace.data.signal_mau),
-            lambda x,y: chromatogram_plot(trace,p,mode,x_range=x,y_range=y))
+            lambda x,y: cached(chromatogram_plot, trace,p,mode,x_range=x,y_range=y))
         a,b,c=st.columns(3)
-        for col,ext in [(a,'png'),(b,'svg')]: col.download_button('Chromatogram '+ext.upper(),chromatogram_bytes(trace,p,mode,ext,x_range=xr,y_range=yr),f'{_slug(r.raw_file)}_uv_ms.{ext}',f'image/{"svg+xml" if ext=="svg" else ext}',key='uv_chrom_'+ext)
-        c.download_button('Interactive HTML',adaptive_chromatogram_html(fig).encode(),f'{_slug(r.raw_file)}_uv_ms.html','text/html',key='uv_chrom_html')
+        for col,ext in [(a,'png'),(b,'svg')]: lazy_download(col, 'Chromatogram '+ext.upper(),lambda: cached(chromatogram_bytes, trace,p,mode,ext,x_range=xr,y_range=yr),f'{_slug(r.raw_file)}_uv_ms.{ext}',f'image/{"svg+xml" if ext=="svg" else ext}',key='uv_chrom_'+ext)
+        lazy_download(c, 'Interactive HTML',lambda: cached(adaptive_chromatogram_html, fig).encode(),f'{_slug(r.raw_file)}_uv_ms.html','text/html',key='uv_chrom_html')
     st.markdown('**UV–MS detailed mapping**')
     peak=st.selectbox('Show components of UV peak',['All peaks']+p.peak_no.tolist(),format_func=lambda x:str(x) if isinstance(x,str) else f'{x} · {p.loc[p.peak_no.eq(x),"rt_min"].iloc[0]:.4f} min',key='uv_map_detail_peak_'+chosen)
     comp=result.components; peptides=result.peptides
@@ -198,10 +203,12 @@ def render_uv_mapping(selected, catalog, dataset, *, rerun_scope):
     with st.expander(f'Unassigned MS components · {len(result.unassigned)}'):
         show_table(_ordered(result.unassigned,['component_no','identification','assignment_status','candidate_uv_peaks','overlapping_uv_peaks','rt_min','corrected_rt_min','ms_area']),table_id='uv_map_unassigned',hide_index=True,width='stretch',height=350)
         _downloads(result.unassigned,'unassigned_ms','uv_map_unassigned')
-    sample_tables=_tables(result,gap)
-    if trace is not None:
-        sample_tables['Raw_UV_Trace']=trace.data.assign(experiment=r.experiment,raw_file=r.raw_file)
-    st.download_button('Download full sample Excel workbook',excel_bytes(sample_tables),f'{_slug(r.raw_file)}_uv_ms.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key='uv_map_full_excel')
+    def sample_workbook():
+        sample_tables=_tables(result,gap)
+        if trace is not None:
+            sample_tables['Raw_UV_Trace']=trace.data.assign(experiment=r.experiment,raw_file=r.raw_file)
+        return cached(excel_bytes, sample_tables)
+    lazy_download(st, 'Download full sample Excel workbook',sample_workbook,f'{_slug(r.raw_file)}_uv_ms.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key='uv_map_full_excel')
     with st.container(key='section_uv_comparison'):
         section_title('Multi-sample UV comparison', 'comparison')
         st.caption('UV-first: match included UV peaks by RT and elution order, then compare relative UV areas and existing BF identifications independently. UV matching does not require MS identification. Ambiguous UV pairs need manual confirmation; unconfirmed MS alignment cannot support missed-integration evidence.')
@@ -219,7 +226,7 @@ def render_uv_mapping(selected, catalog, dataset, *, rerun_scope):
             manual_scope=_id(ref,st.session_state.get('comparison_session_epoch',0))
             overrides=manual_controls(ref_result,target_results,manual_scope,tolerance,ambiguity,rerun_scope,target_keys={label(k):k for k in targets})
             try:
-                wide,long,unmatched=compare_uv_peaks(ref_result,target_results,tolerance,ms_rt_tolerance=ms_tol,full_ms=dataset.data,manual=overrides,ambiguity_min=ambiguity)
+                wide,long,unmatched=cached(compare_uv_peaks, ref_result,target_results,tolerance,ms_rt_tolerance=ms_tol,full_ms=dataset.data,manual=overrides,ambiguity_min=ambiguity)
             except ValueError as exc:
                 st.error(f'UV comparison: {exc}. Reset invalid manual matches after changing inputs or exclusions.');return
             front=['reference_uv_peak_no','reference_uv_rt_min','reference_recalculated_uv_area_pct','reference_main_ms_label']
@@ -232,20 +239,22 @@ def render_uv_mapping(selected, catalog, dataset, *, rerun_scope):
                 extra_front=['target_run','status','target_uv_peak_no','target_uv_rt_min','target_recalculated_uv_area_pct','target_main_ms_label','cross_sample_ms_status','cross_sample_ms_rt_min','uv_integration_review']
                 show_table(_ordered(unmatched,extra_front),table_id='uv_cmp_unpaired_targets',hide_index=True,width='stretch',height=280)
                 _downloads(unmatched,'unpaired_target_peaks','uv_map_unmatched')
-            summary,ms_stats=comparison_statistics(long)
+            summary,ms_stats=cached(comparison_statistics, long)
             metadata=pd.DataFrame([{'target_run':label(k),'sample':options[k][2].sample,'sample_group':options[k][2].sample_group} for k in targets])
-            sample_stats,group_stats=replicate_statistics(long,metadata,{'target_run':label(ref),'sample':rc.sample,'sample_group':rc.sample_group})
+            sample_stats,group_stats=cached(replicate_statistics, long,metadata,{'target_run':label(ref),'sample':rc.sample,'sample_group':rc.sample_group})
             statistics_panel(long,summary,ms_stats,sample_stats,group_stats,scope)
             comparison_traces={label(k):tm.get(options[k][0].trace_id) for k in [ref,*targets]}
             integration_review(long,label(ref),comparison_traces,scope)
             with st.expander('Complete comparison audit'):
                 show_table(long,table_id='uv_map_long',hide_index=True,width='stretch')
                 _downloads(long,'uv_ms_comparison_audit','uv_map_long')
-            tables={'UV_Comparison':wide,'Comparison_Audit':long,'Unpaired_Targets':unmatched,'UV_Profile_Statistics':summary,'MS_Consistency_Statistics':ms_stats,'Sample_Replicates':sample_stats,'Group_Sample_Means':group_stats,'UV_Integration_Review':long.loc[long.status.isin(['Reference only','Target only'])]}
-            all_results=[ref_result,*target_results.values()]
-            bundles=[{name:table.assign(experiment=m.peaks.experiment.iloc[0],raw_file=m.peaks.raw_file.iloc[0]) for name,table in _tables(m,gap).items()} for m in all_results]
-            for name in bundles[0]: tables[name]=pd.concat([bundle[name] for bundle in bundles],ignore_index=True)
-            st.download_button('Download merged comparison Excel workbook',excel_bytes(tables),'uv_ms_multi_sample.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key='uv_map_multi_xlsx')
+            def comparison_workbook():
+                tables={'UV_Comparison':wide,'Comparison_Audit':long,'Unpaired_Targets':unmatched,'UV_Profile_Statistics':summary,'MS_Consistency_Statistics':ms_stats,'Sample_Replicates':sample_stats,'Group_Sample_Means':group_stats,'UV_Integration_Review':long.loc[long.status.isin(['Reference only','Target only'])]}
+                all_results=[ref_result,*target_results.values()]
+                bundles=[{name:table.assign(experiment=m.peaks.experiment.iloc[0],raw_file=m.peaks.raw_file.iloc[0]) for name,table in _tables(m,gap).items()} for m in all_results]
+                for name in bundles[0]: tables[name]=pd.concat([bundle[name] for bundle in bundles],ignore_index=True)
+                return cached(excel_bytes, tables)
+            lazy_download(st, 'Download merged comparison Excel workbook',comparison_workbook,'uv_ms_multi_sample.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key='uv_map_multi_xlsx')
         else: st.info('Select eligible comparator RAWs to create a reference-based merged table. Reduced and non-reduced are kept separate.')
     st.markdown('**Batch download**')
     batch=st.multiselect('RAWs to export',list(options),default=[chosen],format_func=label,key='uv_map_batch_'+sig)
@@ -254,14 +263,15 @@ def render_uv_mapping(selected, catalog, dataset, *, rerun_scope):
         with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as z:
             for k in batch:
                 s,vv,_=options[k]; m=build(k); folder=_slug(s.raw_file)+'_'+k[:8]
-                z.writestr(folder+'/uv_ms.xlsx',excel_bytes(_tables(m,gap)))
-                for name,table in _tables(m,gap).items(): z.writestr(folder+'/'+name+'.csv',csv_bytes(table))
-                z.writestr(folder+'/statistics.png',statistics_bytes(association_statistics(m.peaks)))
-                _,_,cs,gs=ms_association(m,gap)
-                z.writestr(folder+'/ms_statistics.png',statistics_bytes(gs[['category','group_count']].merge(cs[['category','ms_area_pct']],on='category'),fields=('group_count','ms_area_pct'),titles=('Selected MS groups','Selected MS Area (%)')))
+                bundle=_tables(m,gap)
+                z.writestr(folder+'/uv_ms.xlsx',cached(excel_bytes, bundle))
+                for name,table in bundle.items(): z.writestr(folder+'/'+name+'.csv',cached(csv_bytes, table))
+                z.writestr(folder+'/statistics.png',cached(statistics_bytes, cached(association_statistics, m.peaks)))
+                _,_,cs,gs=cached(ms_association, m,gap)
+                z.writestr(folder+'/ms_statistics.png',cached(statistics_bytes, gs[['category','group_count']].merge(cs[['category','ms_area_pct']],on='category'),fields=('group_count','ms_area_pct'),titles=('Selected MS groups','Selected MS Area (%)')))
                 t=tm.get(s.trace_id)
                 if t is not None:
-                    z.writestr(folder+'/Raw_UV_Trace.csv',csv_bytes(t.data))
-                    z.writestr(folder+'/chromatogram.png',chromatogram_bytes(t,m.peaks,mode)); z.writestr(folder+'/chromatogram.svg',chromatogram_bytes(t,m.peaks,mode,'svg'))
-                    z.writestr(folder+'/chromatogram.html',adaptive_chromatogram_html(chromatogram_plot(t,m.peaks,mode)).encode())
-        st.download_button('Download batch ZIP',out.getvalue(),'uv_ms_batch.zip','application/zip',key='uv_map_batch_download')
+                    z.writestr(folder+'/Raw_UV_Trace.csv',cached(csv_bytes, t.data))
+                    z.writestr(folder+'/chromatogram.png',cached(chromatogram_bytes, t,m.peaks,mode)); z.writestr(folder+'/chromatogram.svg',cached(chromatogram_bytes, t,m.peaks,mode,'svg'))
+                    z.writestr(folder+'/chromatogram.html',cached(adaptive_chromatogram_html, cached(chromatogram_plot, t,m.peaks,mode)).encode())
+        st.download_button('Download batch ZIP',out.getvalue(),'uv_ms_batch.zip','application/zip',key='uv_map_batch_download', on_click='ignore')

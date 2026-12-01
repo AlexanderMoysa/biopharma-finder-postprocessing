@@ -1,3 +1,14 @@
+# v0.4.24 — performance and SS editing
+
+- Isolate the full-page UV and SS workspaces from the main analysis; only the selected main analysis section executes. Main sections now use a radio selector instead of eager Streamlit tabs.
+- SS edits only change the expected-bond definition. No paired analysis until the definition is confirmed and Run Disulfide Mapping is requested. Cache completed results and reuse unchanged UV mappings.
+- Export buttons prepare Excel/CSV/images/HTML only on request, then offer a download. Batch ZIPs and projects remain explicit preparation operations.
+- Session-local bounded result cache (128 MiB / 48 entries), keyed by full input values. Performance monitor reports server timings and hits; no scientific data are cached on disk or saved as cache bytes in the project.
+- Optional two-process SS analysis of independent uncached NR/R pairs, serial by default. Windows-compatible spawn context; no worker touches Streamlit state. Serial fallback if the process pool cannot start.
+- Import / alignment tools, component editor and original CSV audit can be hidden when not needed. Keep applied filters and Displayed columns in the saved project.
+- Cache figure preparation and adaptive HTML; retain full-resolution UV traces, not downsampled. Browser transfer/rendering is not timed by the server monitor.
+- No analytical algorithm changes. Full interactive Streamlit and Windows worker startup still require local verification.
+
 # v0.4.23 — manual disulfide mapping and section navigation
 
 - Color-coded functional section frames and headings, without changing analytical data.

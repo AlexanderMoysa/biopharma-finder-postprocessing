@@ -1,5 +1,7 @@
 """Streamlit modal for selected-only, per-RAW sequence coverage maps."""
 from __future__ import annotations
+from bpf_postprocess.ui.performance import cached
+from bpf_postprocess.ui.performance import lazy_download
 
 import hashlib
 import re
@@ -53,7 +55,7 @@ def open_mapping_dialog(
                f"**{int(this_run['identified'].sum())}**. No other RAW data contributes to coverage. "
                "RAW selection is independent of the reference/comparison picker.")
 
-    reference=reference_chains(exp,all_imported_rows,experiment_metadata)
+    reference=cached(reference_chains, exp,all_imported_rows,experiment_metadata)
     if not reference:
         st.error("No protein reference could be recovered. Import a native PMF containing protein "
                  "sequences, or a BioPharma Finder CSV with positional peptide identifications.")
@@ -126,7 +128,7 @@ def open_mapping_dialog(
                   maximum_peptide_mass_da=max_mass,minimum_relative_signal_pct=min_signal,
                   minimum_overlap_signal_pct=min_overlap)
     try:
-        report=calculate_coverage(scoped,run,editable_chains,selected_protein_numbers=selected_proteins,**settings)
+        report=cached(calculate_coverage, scoped,run,editable_chains,selected_protein_numbers=selected_proteins,**settings)
     except ValueError as exc:
         st.error(f"Cannot generate this sequence coverage map: {exc}")
         return
@@ -159,7 +161,7 @@ def open_mapping_dialog(
         else:
             st.caption("Fallback: regional MS Area / strongest interval in the same chain (not BF Recovery). "
                        "Molar abundance unavailable for this run.")
-    st.image(coverage_figure_bytes(report,'png',residues_per_row,view_mode=view_mode),width='stretch')
+    st.image(cached(coverage_figure_bytes, report,'png',residues_per_row,view_mode=view_mode),width='stretch')
     if view_mode=='compact':
         st.markdown("**Compact peptide regions — one representative per sequence interval**")
         show_table(display_regions(report),table_id="mapping_regions",width="stretch",hide_index=True,height=220)
@@ -168,18 +170,18 @@ def open_mapping_dialog(
     image_cols=st.columns(3)
     for col,ext,mime in zip(image_cols,('png','svg','pdf'),('image/png','image/svg+xml','application/pdf')):
         with col:
-            st.download_button(f"⬇ Mapping {ext.upper()}",
-                               data=coverage_figure_bytes(report,ext,residues_per_row,view_mode=view_mode),
+            lazy_download(st, f"⬇ Mapping {ext.upper()}",
+                               data=lambda: cached(coverage_figure_bytes, report,ext,residues_per_row,view_mode=view_mode),
                                file_name=f"sequence_coverage_{view_mode}_{report.raw_file}.{ext}",mime=mime,
                                key=f'map_{ext}_{view_mode}_{epoch}_{run}')
     dl1,dl2=st.columns(2)
     with dl1:
         selected_table=(display_regions(report) if view_mode=='compact'
                         else report.segments)
-        st.download_button("⬇ Visible map regions CSV",data=csv_bytes(selected_table),
+        lazy_download(st, "⬇ Visible map regions CSV",data=lambda: cached(csv_bytes, selected_table),
                            file_name=f"coverage_{view_mode}_{report.raw_file}.csv",mime="text/csv")
     with dl2:
-        st.download_button("⬇ Complete Mapping Excel",data=excel_bytes(report_tables(report)),
+        lazy_download(st, "⬇ Complete Mapping Excel",data=lambda: cached(excel_bytes, report_tables(report)),
                            file_name=f"sequence_coverage_{report.raw_file}.xlsx",
                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     with st.expander("Combined coverage: qualitative union of selected RAW files", expanded=False):
@@ -193,15 +195,15 @@ def open_mapping_dialog(
                 st.info("Select at least one RAW file for the union.")
             else:
                 try:
-                    union_reports = [calculate_coverage(scoped, candidate, editable_chains,
+                    union_reports = [cached(calculate_coverage, scoped, candidate, editable_chains,
                         selected_protein_numbers=selected_proteins, **settings) for candidate in union_runs]
-                    union_summary, union_residues = combine_residue_coverage(union_reports)
+                    union_summary, union_residues = cached(combine_residue_coverage, union_reports)
                 except ValueError as exc:
                     st.error(str(exc))
                 else:
                     show_table(union_summary,table_id="mapping_union_summary", width="stretch", hide_index=True)
                     show_table(union_residues,table_id="mapping_union_residues", width="stretch", hide_index=True, height=220)
-                    st.download_button("Download combined coverage Excel", data=excel_bytes({
+                    lazy_download(st, "Download combined coverage Excel", data=lambda: cached(excel_bytes, {
                         "CombinedCoverage": union_summary, "Residues": union_residues}),
                         file_name="combined_sequence_coverage.xlsx",
                         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -215,7 +217,7 @@ def open_mapping_dialog(
             candidate_exp = candidate.split(' / ',1)[0]
             if candidate_exp in batch_plans:
                 continue
-            refs = editable_chains if candidate_exp == exp else reference_chains(candidate_exp,all_imported_rows,experiment_metadata)
+            refs = editable_chains if candidate_exp == exp else cached(reference_chains, candidate_exp,all_imported_rows,experiment_metadata)
             if candidate_exp != exp:
                 refs = [ProteinChain(c.number, c.name,
                     st.session_state.get(f"map_seq_{epoch}_{candidate_exp}_{c.number}",c.sequence),
@@ -244,7 +246,7 @@ def open_mapping_dialog(
                     st.warning(f"Skipped {candidate}: missing reference or no proteins selected")
                     continue
                 try:
-                    batch.append(calculate_coverage(scoped,candidate,refs,selected_protein_numbers=chosen,**settings))
+                    batch.append(cached(calculate_coverage, scoped,candidate,refs,selected_protein_numbers=chosen,**settings))
                 except ValueError as exc:
                     st.warning(f"Skipped {candidate}: {exc}")
             if batch:
@@ -254,7 +256,7 @@ def open_mapping_dialog(
             st.download_button("⬇ Download selected RAW maps ZIP",
                                data=st.session_state["prepared_selected_mapping_zip"],
                                file_name="selected_raw_sequence_coverage_maps.zip",mime="application/zip",
-                               key="download_mapping_batch_zip")
+                               key="download_mapping_batch_zip", on_click='ignore')
     st.caption("Only selected peptide components in the chosen RAW are used. Reconstructed BF quantitation "
                "is checked against four selections of one reduced insulin run and a separate 6 h reduced/non-reduced pair, not across all methods. "
                "RT and lane placement remain approximate. See BFQuantitationAudit in the Excel export.")

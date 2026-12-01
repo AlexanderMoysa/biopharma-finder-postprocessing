@@ -1,5 +1,7 @@
 """Full-page workspace: manual expected bonds, then explicit paired RAW analysis."""
 from __future__ import annotations
+from bpf_postprocess.ui.performance import cached, cached_batch
+from bpf_postprocess.ui.performance import lazy_download
 import hashlib
 from dataclasses import replace
 import pandas as pd
@@ -40,14 +42,14 @@ def _compatible(reference, other):
 def _table(frame,name):
     if frame.empty:st.caption('No records.');return
     show_table(frame,table_id='ss_'+name,hide_index=True,width='stretch',height=min(440,50+35*len(frame)))
-    st.download_button('Download CSV',csv_bytes(frame),f'ss_{name}.csv','text/csv',key='ss_download_'+name)
+    lazy_download(st, 'Download CSV',lambda: cached(csv_bytes, frame),f'ss_{name}.csv','text/csv',key='ss_download_'+name)
 
 
 def _uv_data(dataset):
     integ=st.session_state.get('uv_integration',[]); traces=st.session_state.get('uv_traces',[])
     im={x.source_id:x for x in integ}; tm={x.source_id:x for x in traces}
     runs=[run_key(*r) for r in dataset.runs[['experiment','raw_file']].drop_duplicates().itertuples(index=False,name=None)]
-    matched=match_uv(runs,integ,traces,st.session_state.get('uv_match_overrides',{}))
+    matched=cached(match_uv, runs,integ,traces,st.session_state.get('uv_match_overrides',{}))
     lookup={(r.experiment,r.raw_file):r for r in matched.itertuples(index=False) if r.experiment and r.raw_file}
     saved=st.session_state.get('uv_alignment_applied',{}); exclusions=st.session_state.get('uv_peak_exclusions',{})
     def build(exp,raw,rows):
@@ -58,7 +60,7 @@ def _uv_data(dataset):
         if integration is None:return None,trace,'No UV integration'
         if item.alignment_status!='Not calculated':return None,trace,item.alignment_status
         if not v.get('confirmed') or v.get('delay') is None:return None,trace,'UV alignment not confirmed'
-        mapping=map_uv_ms(rows,integration,v['delay'],experiment=exp,raw_file=raw,confirmed=True,trace=trace,exclusions=exclusions.get(k,{}))
+        mapping=cached(map_uv_ms, rows,integration,v['delay'],experiment=exp,raw_file=raw,confirmed=True,trace=trace,exclusions=exclusions.get(k,{}))
         return mapping,trace,'Confirmed UV alignment'
     return build
 
@@ -74,7 +76,7 @@ def disulfide_page(dataset):
         st.subheader('1 · Expected Disulfide Bonds')
         widget_options(st.session_state,'ss_reference_source',exp_names)
         ref_exp=st.selectbox('Protein sequence source (not analysis RAW selection)',exp_names,key='ss_reference_source')
-        refs=reference_chains(ref_exp,source,dataset.experiments)
+        refs=cached(reference_chains, ref_exp,source,dataset.experiments)
         if not refs:st.info('No protein reference sequence found. Import BF results with chain positions and sequences.');return
         signature=_hash(ref_exp,[(c.number,c.sequence) for c in refs]); numbers=[c.number for c in refs]
         included=st.multiselect('Protein chains to map',numbers,default=default_mapping_proteins(refs),format_func=lambda n:next(f'{c.number}: {c.name}' for c in refs if c.number==n),key='ss_chains_'+signature)
@@ -93,7 +95,7 @@ def disulfide_page(dataset):
         fp=_hash([(c.number,c.sequence) for c in chains]); store=st.session_state.setdefault('ss_expected_structures',{})
         structure=store.setdefault(fp,{'bonds':[],'confirmed':False,'source_note':''}); bonds=structure['bonds']; confirmed=structure['confirmed']
         def name(s):return f'{s[0]}:{next(c.name for c in chains if c.number==s[0])} · C{s[1]}'
-        st.plotly_chart(cysteine_map(chains,bonds),width='stretch',theme=None,key='ss_cysteine_'+fp)
+        st.plotly_chart(cached(cysteine_map, chains,bonds),width='stretch',theme=None,key='ss_cysteine_'+fp)
         used={tuple(x) for b in bonds for x in b}; free=[s for s in sites if s not in used]
         if not confirmed and len(free)>=2:
             a,b=st.columns(2); k1='ss_cys1_'+fp; k2='ss_cys2_'+fp
@@ -101,19 +103,22 @@ def disulfide_page(dataset):
             first=a.selectbox('Cysteine 1',free,format_func=name,key=k1)
             second=b.selectbox('Cysteine 2',free,index=1,format_func=name,key=k2)
             if st.button('Add SS bond',disabled=first==second,key='ss_add_'+fp):
-                bonds.append(bond_key(first,second));st.rerun()
+                bonds.append(bond_key(first,second));st.session_state.pop('ss_analysis_signature',None);st.rerun()
         st.caption(f'{len(bonds)} expected bonds · {len(free)} unpaired cysteines')
         if bonds:
             st.dataframe(pd.DataFrame([{'Bond No.':i+1,'Cysteine 1':name(a),'Cysteine 2':name(b)} for i,(a,b) in enumerate(bonds)]),hide_index=True,width='stretch')
         if not confirmed:
             if bonds:
                 remove=st.selectbox('Remove bond',range(len(bonds)),format_func=lambda i:f'{name(bonds[i][0])} — {name(bonds[i][1])}',key='ss_remove_index_'+fp)
-                if st.button('Remove selected bond',key='ss_remove_'+fp):bonds.pop(remove);st.rerun()
+                if st.button('Remove selected bond',key='ss_remove_'+fp):
+                    bonds.pop(remove);st.session_state.pop('ss_analysis_signature',None);st.rerun()
             note=st.text_input('Reference source / verification note (optional)',value=structure.get('source_note',''),key='ss_note_'+fp,help='Manually checked UniProt accession, BF output, literature or internal reference.')
             if st.button('Confirm expected disulfide bonds',disabled=not bonds,type='primary',key='ss_confirm_'+fp):
-                try:structure.update(bonds=validate_expected(chains,bonds),confirmed=True,source_note=note);st.rerun()
+                try:
+                    structure.update(bonds=validate_expected(chains,bonds),confirmed=True,source_note=note)
+                    st.session_state.pop('ss_analysis_signature',None);st.rerun()
                 except ValueError as exc:st.error(str(exc))
-            st.info('Confirm the bond table to enable experiment selection.');return
+            st.info('Structure editing only — no BF/UV mapping or export generation. Confirm the bond table to enable experiment selection.');return
         st.success('Expected disulfide structure confirmed. '+structure.get('source_note',''))
         if st.button('Edit expected bonds',key='ss_edit_'+fp):
             structure['confirmed']=False;st.session_state.pop('ss_analysis_signature',None);st.rerun()
@@ -125,7 +130,7 @@ def disulfide_page(dataset):
         for exp in exp_names:
             e=labels.loc[labels.experiment.eq(exp)]
             if not {'Reduced','Non-reduced'}<=set(e.preparation):continue
-            if exp==ref_exp or _compatible(chains,reference_chains(exp,source,dataset.experiments)):eligible.append(exp)
+            if exp==ref_exp or _compatible(chains,cached(reference_chains, exp,source,dataset.experiments)):eligible.append(exp)
         if not eligible:st.info('No sequence-compatible experiment has both Reduced and Non-reduced RAW labels. Apply RAW run labels first.');return
         key='ss_experiments_'+fp;widget_options(st.session_state,key,eligible,multiple=True)
         exps=st.multiselect('BioPharma Finder experiments',eligible,default=eligible,key=key)
@@ -140,20 +145,29 @@ def disulfide_page(dataset):
         conf=st.number_input('Minimum BF confidence (%) — 0 keeps missing values',min_value=0.,max_value=100.,value=0.,key='ss_min_confidence')
         gap=st.number_input('Group same SS ID by NR RT gap (min)',min_value=.001,max_value=1.,value=.06,format='%.3f',key='ss_rt_gap')
         st.caption('Independent RAW scope: the main sidebar preparation / sample filters are not applied here. BF confidence and explicit exclusions can be applied to both RAWs. Different RTs after reduction are expected.')
+        workers=st.radio('SS calculation workers', [1,2], horizontal=True, key='ss_analysis_workers',
+                         help='Two processes only for independent uncached RAW pairs; one is usually faster for small datasets. Does not change analytical results.')
         sig=_hash(fp,bonds,pairs,respect,conf,gap)
         if st.button('Run Disulfide Mapping',disabled=not pairs,key='ss_run',type='primary'):st.session_state['ss_analysis_signature']=sig
-        if not pairs or st.session_state.get('ss_analysis_signature')!=sig:return
+        if not pairs or st.session_state.get('ss_analysis_signature')!=sig:
+            st.info('Select RAW pairs and click Run Disulfide Mapping. Results are not calculated while editing the expected bonds.');return
         data=source
         if respect:data=apply_peptide_exclusions(selected_rows(data,st.session_state.get('excluded_component_keys',set())),st.session_state.get('excluded_peptide_features',set()))
         if conf>0:data=data.loc[pd.to_numeric(data.confidence_pct,errors='coerce').ge(conf)]
         uv=_uv_data(dataset); results={}; tables={k:[] for k in ('Complexes','Constituents','Expected_bond_coverage','Statistics','Residual_SS')}
         with st.spinner('Checking imported BF disulfide identifications...'):
+            tasks=[]; contexts=[]
             for exp,n,r in pairs:
                 nr=data.loc[data.experiment.eq(exp)&data.raw_file.eq(n)].reset_index(drop=True);red=data.loc[data.experiment.eq(exp)&data.raw_file.eq(r)].reset_index(drop=True)
                 try:
                     nm,nt,ns=uv(exp,n,nr);rm,rt,rs=uv(exp,r,red)
-                    res=analyze_pair(nr,red,chains,bonds,nr_uv=nm,reduced_uv=rm,rt_gap=gap)
+                    tasks.append(((nr,red,chains,bonds),dict(nr_uv=nm,reduced_uv=rm,rt_gap=gap)))
+                    contexts.append((exp,n,r,nm,nt,rm,rt,ns,rs))
                 except ValueError as exc:st.error(f'{exp}: {exc}');continue
+            calculated,mode=cached_batch(analyze_pair,tasks,workers)
+            st.caption('SS calculation: '+mode)
+            for (exp,n,r,nm,nt,rm,rt,ns,rs),(res,error,hit) in zip(contexts,calculated):
+                if error is not None:st.error(f'{exp}: {error}');continue
                 results[exp]=(res,nm,nt,rm,rt,ns,rs)
                 for key,frame in zip(tables,(res.complexes,res.constituents,res.coverage,res.statistics,res.residual)):
                     tables[key].append(frame.assign(pair_experiment=exp,non_reduced_raw=n,reduced_raw=r))
@@ -186,10 +200,10 @@ def disulfide_page(dataset):
                 series=overlay_data(nt if show_nr else None,rt if show_r else None,nm,rm,c,d,res.residual if not choice else res.residual.loc[res.residual.identification.isin(c.identification)])
                 xs=[v for trace,*_ in series if trace is not None for v in trace.data.time_min]; ys=[v for trace,*_ in series if trace is not None for v in trace.data.signal_mau]
                 if xs:
-                    fig,xr,yr=chromatogram_view('ss_overlay_axes_'+_hash(fp,exp),data_range(xs),data_range(ys),lambda x,y:overlay_plot(series,x,y))
-                    st.download_button('Download overlay HTML',adaptive_chromatogram_html(fig),'disulfide_overlay.html','text/html',key='ss_overlay_html')
+                    fig,xr,yr=chromatogram_view('ss_overlay_axes_'+_hash(fp,exp),data_range(xs),data_range(ys),lambda x,y:cached(overlay_plot, series,x,y))
+                    lazy_download(st, 'Download overlay HTML',lambda: cached(adaptive_chromatogram_html, fig).encode('utf-8'),'disulfide_overlay.html','text/html',key='ss_overlay_html')
                     for ext in ('png','svg'):
-                        st.download_button('Download overlay '+ext.upper(),overlay_bytes(series,ext,xr,yr),'disulfide_overlay.'+ext,'image/png' if ext=='png' else 'image/svg+xml',key='ss_overlay_'+ext)
+                        lazy_download(st, 'Download overlay '+ext.upper(),lambda: cached(overlay_bytes, series,ext,xr,yr),'disulfide_overlay.'+ext,'image/png' if ext=='png' else 'image/svg+xml',key='ss_overlay_'+ext)
                 else:st.info('Enable a UV trace to display the overlay.')
         else:st.info('No matched raw UV traces. MS-only analysis remains available.')
         st.subheader('5 · Disulfide Mapping Statistics')
@@ -205,5 +219,5 @@ def disulfide_page(dataset):
             _table(matrix,'Multi_sample_SS');combined['Multi_sample_SS']=matrix
         expected=pd.DataFrame([{'cysteine_1':name(a),'cysteine_2':name(b),'reference_source':structure.get('source_note',''),'sequence_source_experiment':ref_exp} for a,b in bonds]);combined['Expected_bonds']=expected
         combined['Reference_sequences']=pd.DataFrame([dict(chain=c.number,name=c.name,sequence=c.sequence) for c in chains])
-        st.download_button('Download complete Disulfide Mapping Excel',excel_bytes(combined),'disulfide_mapping.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key='ss_export_all')
+        lazy_download(st, 'Download complete Disulfide Mapping Excel',lambda: cached(excel_bytes, combined),'disulfide_mapping.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key='ss_export_all')
         st.caption('UV areas count each associated included peak once per RAW summary. MS fractions describe selected signal, not molar disulfide abundance or UV purity. A lack of identification does not prove absence of a bond.')

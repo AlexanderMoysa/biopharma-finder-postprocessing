@@ -1,5 +1,7 @@
 """Per-injection review, manual override and audit export."""
 from __future__ import annotations
+from bpf_postprocess.ui.performance import cached
+from bpf_postprocess.ui.performance import lazy_download
 import hashlib
 import math
 import pandas as pd
@@ -13,7 +15,7 @@ from bpf_postprocess.reports.chromatogram_layout import add_ms_group_markers
 
 
 def _csv(d,key,name):
-    st.download_button('Download '+name,d.to_csv(index=False).encode('utf-8-sig'),name,'text/csv',key=key)
+    lazy_download(st, 'Download '+name,lambda: d.to_csv(index=False).encode('utf-8-sig'),name,'text/csv',key=key)
 
 
 def _id(*args):
@@ -107,7 +109,7 @@ def alignment_panel(dataset, matched, integration, traces):
     # Manual review works before any automatic calculation.
     if res is None:
         from bpf_postprocess.processing.rt_alignment import ms_groups, uv_peaks, AlignmentResult
-        res=AlignmentResult(None,pd.DataFrame(),ms_groups(ms,cfg),uv_peaks(trace,cfg,integ),(), 'Not calculated')
+        res=AlignmentResult(None,pd.DataFrame(),cached(ms_groups, ms,cfg),cached(uv_peaks, trace,cfg,integ),(), 'Not calculated')
     fig=make_subplots(specs=[[{'secondary_y':True}]])
     if trace is not None: fig.add_trace(go.Scattergl(x=trace.data.time_min,y=trace.data.signal_mau,mode='lines',name='UV (mAU)',line={'color':'#28669b'}),secondary_y=False)
     if integ is not None:
@@ -128,10 +130,10 @@ def alignment_panel(dataset, matched, integration, traces):
     ms_ys=[v for tr in fig.data if tr.yaxis=='y2' for v in tr.y]
     xd,yd=data_range(xs),data_range(ys)
     labels=[{'rt':rt,'y':y,'rt_only':True} for rt,y in zip(integ.data.rt_min,apex_y)] if integ is not None else []
-    chromatogram_view('uv_al_overlay_'+scope+choice,xd,yd,lambda x,y:add_peak_labels(fig,labels,x or xd,y,native_auto_x=x is None,native_auto_y=y is None),
+    chromatogram_view('uv_al_overlay_'+scope+choice,xd,yd,lambda x,y:cached(add_peak_labels, fig,labels,x or xd,y,native_auto_x=x is None,native_auto_y=y is None),
                       secondary_defaults=data_range(ms_ys) if ms_ys else None)
     if delay is None: st.info('Enter or calculate a delay to review corrected MS times.'); return
-    review=review_landmarks(res,delay,tol)
+    review=cached(review_landmarks, res,delay,tol)
     if not review.empty:
         st.markdown('**Reference peak review — accepted and rejected candidates**')
         show_table(review,table_id='uv_al_landmarks',hide_index=True,width='stretch')
@@ -146,7 +148,7 @@ def alignment_panel(dataset, matched, integration, traces):
             else:
                 saved[choice]={'delay':float(refs.delay_min.median()),'mode':'Manual (reference median)','confirmed':False}
                 st.session_state['uv_alignment_revision']+=1; st.rerun()
-    corrected=corrected_ms(ms,delay)
+    corrected=cached(corrected_ms, ms,delay)
     with st.expander('Original and corrected MS component times'):
         front=['component_no','identification','rt_min','corrected_rt_min','rt_start_min','corrected_rt_start_min','rt_stop_min','corrected_rt_stop_min','ms_area']
         cols=[c for c in front if c in corrected]+[c for c in corrected if c not in front]
