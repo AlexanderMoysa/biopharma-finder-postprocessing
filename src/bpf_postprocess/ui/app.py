@@ -46,7 +46,7 @@ from bpf_postprocess.reports.exports import (
 
 st.set_page_config(page_title="BioPharma Finder Post-processing", layout="wide", page_icon="🧪")
 st.title("BioPharma Finder · Peptide Mapping")
-st.caption("v0.4.20 · Local analysis · multiple experiments and RAW runs · experimental PMF reader")
+st.caption("v0.4.21 · Local analysis · multiple experiments and RAW runs · experimental PMF reader")
 # Stable Streamlit-key CSS classes (not brittle internal DOM selectors).
 st.markdown("""<style>
 .st-key-peptide_comparison_panel, .st-key-multiplesample_comparison_panel {
@@ -218,6 +218,7 @@ with st.container(key="bpf_main_analysis"):
                         st.session_state.get("_project_widget_memory",{}).pop(k,None)
                     st.session_state.pop("_project_option_catalog",None)
                     st.session_state["dataset"]=dataset
+                    st.session_state.pop("uv_comparison_manual",None)
                     st.session_state["run_labels"]=dataset.runs[[
                         "experiment","raw_file","sample","sample_group","preparation","replicate"
                     ]].copy().fillna("")

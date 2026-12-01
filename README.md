@@ -1,5 +1,7 @@
 # BioPharma Finder Post-processing
 
+**Version 0.4.21** — UV-first, one-to-one ordered RT matching; separate MS composition comparison, existing BF ID evidence for unmatched UV peaks, manual UV correspondence, descriptive statistics and integration review. See [UV–MS comparison](docs/UV_MS_MAPPING.md#comparison-v0421).
+
 **Version 0.4.20** — highest-UV-apex-first local peak label placement; nearby collision-free positions, short noncrossing leader lines for shifted labels, bounded headroom and RT-only fallback. All analytical data retained.
 
 **Version 0.4.19** — strict UV RT anchoring for all chromatogram labels; no horizontal shifts in interactive or static plots. Crowded labels may move upward only.

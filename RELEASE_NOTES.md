@@ -1,3 +1,9 @@
+# v0.4.21 — UV-first profile comparison
+
+- Primary one-to-one UV RT matching, preserving elution order and independent of MS ID; adjustable tolerances and manual correspondence. Original and recalculated relative UV areas retained, including unmatched peaks; no imputed UV area.
+- Independent BF composition comparison; exact existing BF main ID plus corrected MS RT for missing UV integration checks, in both directions. No RAW MS reading or new identifications.
+- Dedicated statistical and integration review panels, merged exports, per-sample and per-group descriptive statistics, new settings saved in existing project format. No change to Main peptide, UV–MS mapping, alignment or chromatogram labels.
+
 # v0.4.20 — priority-based chromatogram labels
 
 - Process peaks by descending measured UV intensity at their integrated RT. The preferred position remains apex + 10 mAU; only labels needing displacement get a thin line back to the original apex. A bounded nearest-position search (48 px horizontal / 24 px upward at design size) rejects overlapping label boxes, leader intersections, and label placement over the UV trace. Long IDs may wrap; if no safe placement exists, show RT only or omit that visual label, with counts reported. All data, markers, and tables remain unchanged.

@@ -4,7 +4,7 @@ import pandas as pd
 import numpy as np
 import pytest
 from bpf_postprocess.importers.uv_chromatogram_importer import UVData,read_uv_chromatogram
-from bpf_postprocess.processing.uv_ms_mapping import map_uv_ms,association_statistics,compare_uv_peaks,short_label
+from bpf_postprocess.processing.uv_ms_mapping import map_uv_ms,association_statistics,compare_uv_peaks_legacy,short_label
 from bpf_postprocess.processing.peptide_selection import apply_peptide_exclusions
 from bpf_postprocess.reports.uv_ms_figures import chromatogram_bytes,statistics_bytes,chromatogram_plot
 from bpf_postprocess.reports.exports import excel_bytes
@@ -60,7 +60,7 @@ def test_overlapping_windows_and_wrong_raw():
 
 def test_comparison_unique_identity_only():
     _,_,a=example(); _,_,b=example(raw='target.raw',shift=.03); _,_,c=example(raw='ambiguous.raw',duplicate=True); _,_,d=example(raw='provisional.raw',confirmed=False)
-    wide,long,unmatched=compare_uv_peaks(a,{'b':b,'c':c,'d':d},.1)
+    wide,long,unmatched=compare_uv_peaks_legacy(a,{'b':b,'c':c,'d':d},.1)
     assert len(wide)==3 and len(long)==9
     assert long.query("target_run=='b'").status.tolist()==['Matched','Matched','No reference MS identification']
     assert long.query("target_run=='c' and reference_uv_peak_no==1").status.iloc[0]=='Ambiguous target peptide'

@@ -150,7 +150,7 @@ def association_statistics(peaks):
     return s
 
 
-def compare_uv_peaks(reference, targets, rt_tolerance=.3):
+def compare_uv_peaks_legacy(reference, targets, rt_tolerance=.3):
     """Conservative reference-based, one-to-one peptide-supported matching.
 
     Exact full BF ID, unique dominant identification in each run, same set of
@@ -211,3 +211,7 @@ def compare_uv_peaks(reference, targets, rt_tolerance=.3):
                 wide[i][f'{k} | {target_name}']=rec[k]
         unmatched.append(tp.loc[~tp.peak_no.isin(used)].assign(comparison_run=target_name))
     return pd.DataFrame(wide),pd.DataFrame(long),pd.concat(unmatched,ignore_index=True) if unmatched else rp.iloc[:0].copy()
+
+
+# UV-first comparison; mapping and Main peptide above remain unchanged.
+from .uv_comparison import compare_uv_peaks

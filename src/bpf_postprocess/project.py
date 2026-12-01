@@ -121,14 +121,14 @@ def _decode(v):
 
 STATE_KEYS = frozenset({'run_labels','excluded_component_keys','excluded_peptide_features','comparison_session_epoch',
     'peptide_select_version','select_version','uv_match_overrides','uv_alignment_scope','uv_alignment_results',
-    'uv_alignment_applied','uv_alignment_revision','uv_peak_exclusions','uv_map_revision','uv_mapping_presentation'})
+    'uv_alignment_applied','uv_alignment_revision','uv_peak_exclusions','uv_map_revision','uv_mapping_presentation','uv_comparison_manual'})
 WIDGET_KEYS = frozenset({'comparison_reference_run','bf_source_table_choice','group_feature','uv_preview_trace',
-    'uv_map_preview','uv_map_group_gap','uv_map_ms_count_level','uv_map_label_mode','uv_map_compare_tol',
+    'uv_map_preview','uv_map_group_gap','uv_map_ms_count_level','uv_map_label_mode','uv_map_compare_tol','uv_map_compare_ms_tol','uv_map_compare_ambiguity','uv_cmp_review_width',
     'uv_al_bound','uv_al_tol','uv_al_gap','uv_al_fraction','uv_al_prom','uv_al_conf','uv_al_n','uv_al_batch_value'})
 WIDGET_PREFIXES = ('filter_','analysis_','comparison_targets_','id_type_selector_','id_type_overall_selector_',
     'table_columns_','mapping_run_','map_seq_','map_confirm_','map_view_','map_protein','map_union_', 'map_setting_',
     'uv_override_','uv_overlay_','uv_map_raw_','uv_map_detail_peak_','uv_map_reference_','uv_map_targets_', 'uv_map_batch_',
-    'uv_al_batch_','uv_al_review_','uv_al_original_','uv_al_corrected_','uv_al_refs_')
+    'uv_cmp_statistics_visible_','uv_cmp_review_visible_','uv_cmp_statistics_target_','uv_cmp_review_peak_', 'uv_al_batch_','uv_al_review_','uv_al_original_','uv_al_corrected_','uv_al_refs_')
 
 
 def widget_key(key):
