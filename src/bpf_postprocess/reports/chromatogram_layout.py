@@ -33,70 +33,86 @@ def visible_peaks(peaks, x_range, y_range=None):
         yield dict(p, rt=rt, y=y)
 
 
+PEAK_LABEL_OFFSET_MAU = 10.0
+
+
 def peak_text(p):
-    return [f"{p['rt']:.3f} min", *str(p.get('label') or '').splitlines()] if not p.get('rt_only') else [f"{p['rt']:.3f}"]
+    """One vertical label: RT nearest the apex, optional complete peptide ID."""
+    import textwrap
+    text=f"{p['rt']:.3f}"
+    if p.get('show_peptide') and p.get('label'):
+        text+='  ·  '+str(p['label'])
+    return textwrap.wrap(text,width=42,break_long_words=True,break_on_hyphens=False) or [text]
+
+
+def label_positions(peaks, xr, yr, width, height):
+    """Conservative packing of vertical labels above apex+10 mAU.
+
+    Use a modest horizontal offset only when text boxes would collide. The
+    data coordinate of each annotation remains the integrated peak RT.
+    """
+    boxes=[]; seen=set(); result=[]
+    for p in peaks:
+        rt,y=p['rt'],p['y']; lines=peak_text(p)
+        signature=(rt,y,tuple(lines))
+        if signature in seen: continue
+        seen.add(signature)
+        label_y=y+PEAK_LABEL_OFFSET_MAU
+        px=(rt-xr[0])/(xr[1]-xr[0])*width
+        py=(label_y-yr[0])/(yr[1]-yr[0])*height
+        half=7*len(lines)+3; length=max(len(line) for line in lines)*6.0+10
+        for shift in [0,*[v for k in range(1,13) for v in (k*8,-k*8)]]:
+            x=px+shift
+            trial=(x-half,py,x+half,py+length)
+            if trial[0]<0 or trial[2]>width: continue
+            if not any(trial[0]<b[2] and trial[2]>b[0] and trial[1]<b[3] and trial[3]>b[1] for b in boxes): break
+        else:
+            shift=0; trial=(px-half,py,px+half,py+length)
+        boxes.append(trial)
+        result.append((p,lines,label_y,shift))
+    return result
+
+
+def auto_uv_range(values, labels, panel_height, native_auto_y=False):
+    lo,hi=data_range(values)
+    if native_auto_y: lo=min(0.,lo); hi=max(0.,hi)
+    span=hi-lo
+    low=lo-.04*span
+    top=hi+.06*span
+    for p in labels:
+        # Rotated text length is approximately 6 px per character (10 px font).
+        length=max(map(len,peak_text(p)))*6.0+14
+        fraction=min(.78,length/max(1,panel_height))
+        top=max(top,low+(p['y']+PEAK_LABEL_OFFSET_MAU-low)/(1-fraction))
+    return low,top
 
 
 def add_peak_labels(fig, peaks, x_range, y_range=None, *, body_height=None, native_auto_x=False, native_auto_y=False):
-    """Keep compact arrowless RT labels above measured UV apices.
-
-    Peptide IDs belong to the separate figure key, not the signal panel.
-    Very dense regions may require RT zoom. Manual limits remain exact.
-    """
+    """Vertical RT and peptide IDs at measured UV apex + 10 mAU, arrowless."""
     import plotly.graph_objects as go
-    out = go.Figure(fig)
-    xr = axis_range(*x_range)
-    yr = axis_range(*y_range) if y_range is not None else None
-    labels = list(visible_peaks(peaks, xr, yr))
-    height = body_height or out.layout.height or 560
-    # Keep the original trace styling and legend; do not modify secondary axis data.
-    out.update_layout(template='plotly_white', height=height, paper_bgcolor='white',
-                      plot_bgcolor='white', font=dict(color='#202020'),
-                      hoverlabel=dict(bgcolor='white', font_color='#202020'))
+    out=go.Figure(fig); xr=axis_range(*x_range)
+    yr=axis_range(*y_range) if y_range is not None else None
+    labels=list(visible_peaks(peaks,xr,yr))
+    height=body_height or out.layout.height or 560
+    out.update_layout(template='plotly_white',height=height,paper_bgcolor='white',
+                      plot_bgcolor='white',font=dict(color='#202020'),hoverlabel=dict(bgcolor='white',font_color='#202020'))
     if not out.layout.margin.t:
-        out.update_layout(margin=dict(l=65, r=75 if 'yaxis2' in out.layout else 30, t=48, b=65))
-    out.update_xaxes(range=list(xr), autorange=False, gridcolor='#e5e5e5',
-                     tickfont=dict(color='#202020'), title_font=dict(color='#202020'))
-    out.update_yaxes(gridcolor='#e5e5e5', tickfont=dict(color='#202020'), title_font=dict(color='#202020'))
-    # Modest display-only headroom for apex labels. Do not mix MS secondary axis values.
+        out.update_layout(margin=dict(l=65,r=75 if 'yaxis2' in out.layout else 30,t=48,b=65))
+    out.update_xaxes(range=list(xr),autorange=False,gridcolor='#e5e5e5',tickfont=dict(color='#202020'),title_font=dict(color='#202020'))
+    out.update_yaxes(gridcolor='#e5e5e5',tickfont=dict(color='#202020'),title_font=dict(color='#202020'))
     values=[]
     for tr in out.data:
         if getattr(tr,'yaxis',None) not in (None,'y','y1') or tr.x is None or tr.y is None: continue
         x=np.asarray(tr.x,dtype=float); y=np.asarray(tr.y,dtype=float)
         values.extend(y[(x>=xr[0])&(x<=xr[1])&np.isfinite(y)])
-    if yr is None:
-        lo,hi=data_range(values)
-        if native_auto_y:
-            lo=min(0.,lo); hi=max(0.,hi)
-        span=hi-lo
-        yr=(lo-.04*span,hi+(.32 if labels else .06)*span)
-    out.update_layout(yaxis=dict(range=list(yr),autorange=False))
-    # RT labels stay directly above the measured apex, without leader lines.
-    # Use vertical text to conserve horizontal space; stagger only nearby RTs.
     width=max(300,(out.layout.width or 900)-150)
     panel_height=max(180,height-(out.layout.margin.t or 80)-(out.layout.margin.b or 80))
-    boxes=[]
-    seen=set()
-    for p in labels:
-        rt=p['rt']; y=p['y']; text=f'{rt:.3f}'
-        if (rt,y) in seen: continue
-        seen.add((rt,y))
-        px=(rt-xr[0])/(xr[1]-xr[0])*width
-        py=(y-yr[0])/(yr[1]-yr[0])*panel_height
-        # Place the entire vertical label above the apex. No horizontal shift.
-        dy=6
-        box=(px-8,py+dy,px+8,py+dy+45)
-        for extra in range(0,181,9):
-            candidate=6+extra
-            trial=(px-8,py+candidate,px+8,py+candidate+45)
-            if trial[3]>panel_height: break
-            if not any(trial[0]<b[2] and trial[2]>b[0] and trial[1]<b[3] and trial[3]>b[1] for b in boxes):
-                dy,box=candidate,trial
-                break
-        boxes.append(box)
-        out.add_annotation(x=rt,y=y,xref='x',yref='y',text=text,
-                           showarrow=False,yshift=dy+22,xanchor='center',yanchor='middle',
-                           textangle=-90,font=dict(size=10,color='#202020'),align='center')
+    if yr is None: yr=auto_uv_range(values,labels,panel_height,native_auto_y)
+    out.update_layout(yaxis=dict(range=list(yr),autorange=False))
+    for p,lines,label_y,shift in label_positions(labels,xr,yr,width,panel_height):
+        out.add_annotation(x=p['rt'],y=label_y,xref='x',yref='y',text='<br>'.join(escape(line) for line in lines),
+                           showarrow=False,xshift=shift,xanchor='center',yanchor='bottom',
+                           textangle=-90,font=dict(size=10,color='#202020'),align='left',borderpad=0)
     # Align zero of the MS scale to UV zero, when both are visible. No data are
     # clipped or moved; only the secondary axis display changes.
     if 'yaxis2' in out.layout and yr[0]<=0<yr[1]:

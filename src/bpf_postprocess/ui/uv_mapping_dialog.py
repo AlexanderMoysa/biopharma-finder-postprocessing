@@ -11,6 +11,7 @@ from bpf_postprocess.processing.uv_ms_mapping import map_uv_ms,association_stati
 from bpf_postprocess.ui.uv_alignment_panel import _id
 from bpf_postprocess.processing.ms_association import ms_association, INCLUDED, MIXED
 from bpf_postprocess.ui.table_columns import show_table,edit_table
+from bpf_postprocess.ui.project_panel import remember_on_exit
 from bpf_postprocess.reports.exports import csv_bytes,excel_bytes
 from bpf_postprocess.ui.chromatogram_view import chromatogram_view
 from bpf_postprocess.reports.chromatogram_layout import data_range
@@ -76,6 +77,7 @@ def open_uv_mapping_page(selected, catalog, dataset):
     render_uv_mapping(selected, catalog, dataset, rerun_scope='app')
 
 
+@remember_on_exit
 def render_uv_mapping(selected, catalog, dataset, *, rerun_scope):
     st.caption('Only applied Component Explorer / peptide selections and current filters contribute. UV integration retains every peak, even if no selected MS peptide matches. Save and confirm RT alignment in the import panel first.')
     integration=st.session_state.get('uv_integration',[]); traces=st.session_state.get('uv_traces',[])

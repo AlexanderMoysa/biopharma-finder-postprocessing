@@ -1,5 +1,7 @@
 # BioPharma Finder Post-processing
 
+**Version 0.4.18** — portable Save/Open Project archives (`.bpfproject`), complete imported analysis sources without embedded MS RAW payloads, original path registry, applied filters and selections, confirmed alignment, vertical peak annotations at UV apex + 10 mAU. See [Project files](docs/PROJECT_FILES.md).
+
 **Version 0.4.17** — UV–MS mapping opens as a scrollable full-page workspace; switch to a native compact dialog or back to analysis. No custom modal geometry. Existing filters, selection, calculations and exports retained.
 
 **Version 0.4.16** — selected MS association by RT group/component count and component MS Area; arrowless RT labels, independent peptide key, zero-aligned dual axes, and wider UV–MS dialog.

@@ -22,3 +22,6 @@ __pycache__/
 dist/
 build/
 .DS_Store
+
+# Local portable analysis projects
+*.bpfproject

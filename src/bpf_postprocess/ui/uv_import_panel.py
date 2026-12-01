@@ -11,23 +11,33 @@ from bpf_postprocess.ui.table_columns import show_table
 from bpf_postprocess.ui.chromatogram_view import chromatogram_view
 from bpf_postprocess.reports.chromatogram_layout import data_range,add_peak_labels
 import numpy as np
+from bpf_postprocess.project import ProjectSource
+from bpf_postprocess.ui.project_panel import SOURCE_KEY, local_paths, replace_sources, widget_options
 
 
 def _upload(label, types, key, parser):
-    files=st.file_uploader(label,type=types,accept_multiple_files=True,key=key+'_files')
+    files=st.file_uploader(label,type=types,accept_multiple_files=True,key=key+'_files_'+str(st.session_state.get('_project_import_generation',0)))
+    paths=st.text_area('Or import '+label+' by local path (one per line)',key='_project_ui_'+key+'_paths')
     a,b=st.columns(2)
-    if a.button('Import '+label,disabled=not files,key=key+'_import'):
+    if a.button('Import '+label,disabled=not files and not paths.strip(),key=key+'_import'):
         records={x.source_id:x for x in st.session_state.get(key,[])}
-        for file in files:
-            try:
-                item=parser(file.getvalue(),file.name)
-                records[item.source_id]=item
-                st.success(f'{file.name}: {item.sample_name} · {len(item.data):,} records')
-            except Exception as exc:
-                st.error(f'{file.name}: {exc}')
-        st.session_state[key]=list(records.values())
+        sources={hashlib.sha256(s.payload).hexdigest():s for s in st.session_state.get(SOURCE_KEY,[]) if s.kind==key}
+        try:
+            inputs=[(f.name,f.getvalue(),None) for f in files]
+            inputs.extend((p.name,p.read_bytes(),str(p)) for p in local_paths(paths,key))
+            for name,content,origin in inputs:
+                try:
+                    item=parser(content,name)
+                    records[item.source_id]=item
+                    sources[hashlib.sha256(content).hexdigest()]=ProjectSource(key,name,content,origin)
+                    st.success(f'{name}: {item.sample_name} · {len(item.data):,} records')
+                except Exception as exc: st.error(f'{name}: {exc}')
+            st.session_state[key]=list(records.values())
+            replace_sources(st.session_state,key,sources.values())
+        except Exception as exc: st.error(str(exc))
     if b.button('Clear '+label,key=key+'_clear',disabled=not st.session_state.get(key)):
         st.session_state[key]=[]
+        replace_sources(st.session_state,key,[])
     return st.session_state.get(key,[])
 
 
@@ -86,6 +96,7 @@ def uv_import_panel(dataset):
     if traces:
         st.markdown('**Raw UV chromatogram inspection**')
         lookup={x.source_id:x for x in traces}
+        widget_options(st.session_state,'uv_preview_trace',list(lookup))
         choice=st.selectbox('UV trace',list(lookup),format_func=lambda k:f'{lookup[k].sample_name} · {lookup[k].source_file}',key='uv_preview_trace')
         t=lookup[choice]; d=t.data
         fig=go.Figure(go.Scattergl(x=d.time_min,y=d.signal_mau,mode='lines',name='UV',line={'width':1,'color':'#28669b'}))
@@ -107,6 +118,7 @@ def uv_import_panel(dataset):
         xd,yd=data_range(d.time_min),data_range(d.signal_mau)
         chromatogram_view('uv_trace_plot_'+choice,xd,yd,lambda x,y:add_peak_labels(fig,labels,x or xd,y))
         eligible=[k for k,v in lookup.items() if k!=choice and v.channel.casefold()==t.channel.casefold() and v.wavelength_nm==t.wavelength_nm]
+        widget_options(st.session_state,'uv_overlay_'+choice,eligible,multiple=True)
         other=st.multiselect('Additional UV traces for common-axis overlay', eligible,
             format_func=lambda k:lookup[k].sample_name+' · '+lookup[k].source_file,key='uv_overlay_'+choice)
         if other:

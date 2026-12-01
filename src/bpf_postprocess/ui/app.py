@@ -14,7 +14,9 @@ import plotly.express as px
 import streamlit as st
 
 from bpf_postprocess.model import make_runs
-from bpf_postprocess.importers.loader import load_files
+from bpf_postprocess.project import compact_ms_source, reopen_sources
+from bpf_postprocess.ui.project_panel import (project_panel, local_paths, replace_sources,
+    remember_settings, widget_options)
 from bpf_postprocess.processing.filters import filter_components
 from bpf_postprocess.processing.id_types import displayed_id_types, id_type_summary, UNAVAILABLE_ID_TYPE
 from bpf_postprocess.processing.selection import component_keys, selected_rows, update_exclusions
@@ -44,7 +46,7 @@ from bpf_postprocess.reports.exports import (
 
 st.set_page_config(page_title="BioPharma Finder Post-processing", layout="wide", page_icon="🧪")
 st.title("BioPharma Finder · Peptide Mapping")
-st.caption("v0.4.17 · Local analysis · multiple experiments and RAW runs · experimental PMF reader")
+st.caption("v0.4.18 · Local analysis · multiple experiments and RAW runs · experimental PMF reader")
 # Stable Streamlit-key CSS classes (not brittle internal DOM selectors).
 st.markdown("""<style>
 .st-key-peptide_comparison_panel, .st-key-multiplesample_comparison_panel {
@@ -162,6 +164,8 @@ def unidentified_component_editor(source: pd.DataFrame) -> None:
         st.rerun()
 
 
+project_panel()
+
 # A normal page workspace sits above the unchanged analysis widget tree.
 # Only the main analysis container is visually hidden in page mode; its
 # widgets still render, so Streamlit does not discard selections on navigation.
@@ -179,17 +183,21 @@ with st.container(key="bpf_main_analysis"):
         st.markdown("**1 · BioPharma Finder data**")
         uploaded = st.file_uploader("BioPharma Finder CSV, .resultsbpf or compact PMF ZIP",
                                     type=["csv", "resultsbpf", "zip"], accept_multiple_files=True,
+                                        key=f"ms_upload_{st.session_state.get('_project_import_generation',0)}",
                                     help="Upload BF CSV alone, PMF/resultsbpf alone, or BOTH matching files for one "
                                          "experiment. Matching PMF + CSV are validated and enriched without duplicate rows.")
         st.info("Files are processed locally. For complete BioPharma Finder metadata, upload "
                 "both the matching .resultsbpf (or compact PMF ZIP) and its original CSV. "
                 "The app verifies each component and keeps precise PMF signals plus CSV annotations. "
                 "No files are uploaded to GitHub.")
-        if st.button("Import selected files", type="primary", disabled=not uploaded):
+        local_ms=st.text_area("Or import MS files by local path (one per line)", key="_project_ui_ms_paths",
+            help="Local Streamlit server paths; actual full paths are saved in the project.")
+        if st.button("Import selected files", type="primary", disabled=not uploaded and not local_ms.strip()):
             with st.spinner("Reading components and RAW runs..."):
                 try:
                     with tempfile.TemporaryDirectory(prefix="bf_app_") as tmp:
                         paths=[]
+                        origins=[]
                         for i,obj in enumerate(uploaded):
                             path=Path(tmp) / f"upload_{i}" / Path(obj.name).name
                             path.parent.mkdir(parents=True,exist_ok=True)
@@ -198,7 +206,17 @@ with st.container(key="bpf_main_analysis"):
                                     fp.write(chunk)
                             obj.seek(0)
                             paths.append(path)
-                        dataset=load_files(paths)
+                            origins.append(None)
+                        for path in local_paths(local_ms,"ms"):
+                            paths.append(path); origins.append(str(path))
+                        sources=[compact_ms_source(path,origin) for path,origin in zip(paths,origins)]
+                        dataset,_=reopen_sources(sources)
+                    replace_sources(st.session_state,"ms",sources)
+                    # New experiment inputs should not inherit filters for the previous run set.
+                    for k in ("filter_samples","filter_preparation","filter_raw_runs","comparison_reference_run","analysis_feature_plot","group_feature"):
+                        st.session_state.pop(k,None)
+                        st.session_state.get("_project_widget_memory",{}).pop(k,None)
+                    st.session_state.pop("_project_option_catalog",None)
                     st.session_state["dataset"]=dataset
                     st.session_state["run_labels"]=dataset.runs[[
                         "experiment","raw_file","sample","sample_group","preparation","replicate"
@@ -265,21 +283,24 @@ with st.container(key="bpf_main_analysis"):
 
     st.sidebar.header("Component filters")
     samples=sorted(raw["sample"].dropna().astype(str).unique().tolist())
-    selected_samples=st.sidebar.multiselect("Samples",samples,default=samples)
+    widget_options(st.session_state,"filter_samples",samples,multiple=True,select_new_if_all=True)
+    selected_samples=st.sidebar.multiselect("Samples",samples,default=samples,key="filter_samples")
     preps=sorted(raw["preparation"].dropna().astype(str).unique().tolist())
-    selected_preps=st.sidebar.multiselect("Preparation",preps,default=preps)
+    widget_options(st.session_state,"filter_preparation",preps,multiple=True,select_new_if_all=True)
+    selected_preps=st.sidebar.multiselect("Preparation",preps,default=preps,key="filter_preparation")
     run_pairs=raw[["experiment","raw_file"]].drop_duplicates().copy()
     run_pairs["label"]=run_pairs["experiment"]+" / "+run_pairs["raw_file"]
     run_choices=run_pairs["label"].tolist()
-    chosen_runs=st.sidebar.multiselect("RAW runs",run_choices,default=run_choices)
+    widget_options(st.session_state,"filter_raw_runs",run_choices,multiple=True,select_new_if_all=True)
+    chosen_runs=st.sidebar.multiselect("RAW runs",run_choices,default=run_choices,key="filter_raw_runs")
     id_filter_source=raw
     raw=raw[(raw["experiment"]+" / "+raw["raw_file"]).isin(chosen_runs)].copy()
-    which_id=st.sidebar.radio("Identification",["All","Identified","Unidentified"])
-    peptide_q=st.sidebar.text_input("Peptide sequence / identification contains")
-    mod_q=st.sidebar.text_input("Modification contains")
-    min_conf=st.sidebar.slider("Minimum confidence (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,
+    which_id=st.sidebar.radio("Identification",["All","Identified","Unidentified"],key="filter_identification")
+    peptide_q=st.sidebar.text_input("Peptide sequence / identification contains",key="filter_peptide_query")
+    mod_q=st.sidebar.text_input("Modification contains",key="filter_modification_query")
+    min_conf=st.sidebar.slider("Minimum confidence (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="filter_confidence",
                                help="At 0 no confidence filter. Above 0, unidentified and missing-confidence records are excluded.")
-    min_area=st.sidebar.number_input("Minimum MS Area",min_value=0.0,value=0.0)
+    min_area=st.sidebar.number_input("Minimum MS Area",min_value=0.0,value=0.0,key="filter_ms_area")
     # Stable independent selectors: preserve unavailable and unexpected source categories.
     from bpf_postprocess.ui.id_filters import id_type_selector
     selected_id_types = id_type_selector(id_filter_source, "id_type", "ID Type (per RAW)", ["Full", "MS2", "NoID"])
@@ -389,6 +410,7 @@ with st.container(key="bpf_main_analysis"):
             st.info("No selected components are available. Check your filters or component selection.")
         else:
             run_options = comparison_catalog["run"].tolist()
+            widget_options(st.session_state,"comparison_reference_run",run_options)
             comparison_reference = st.selectbox("Reference RAW run", run_options, key="comparison_reference_run")
             ref_prep = comparison_catalog.loc[
                 comparison_catalog["run"] == comparison_reference, "preparation"
@@ -465,7 +487,8 @@ with st.container(key="bpf_main_analysis"):
         downloads(comparison_details, "comparison_all_peptide_components", title="Individual components")
         if not comparison_areas.empty:
             features = sorted(comparison_areas["feature"].dropna().unique().tolist())
-            feature = st.selectbox("Peptide / identification to plot", features)
+            widget_options(st.session_state,"analysis_feature_plot",features)
+            feature = st.selectbox("Peptide / identification to plot", features,key="analysis_feature_plot")
             plot_data = comparison_areas.loc[comparison_areas["feature"] == feature].copy()
             fig = px.bar(plot_data, x="raw_file", y="ms_area", color="sample",
                          hover_data=["experiment", "preparation", "component_count"],
@@ -535,7 +558,7 @@ with st.container(key="bpf_main_analysis"):
                  "n=1 has undefined SD and RSD%.")
         group_by = st.radio("Group replicates by", ["sample", "sample_group"],
                             format_func=lambda x: "Sample ID" if x == "sample" else "Group (DS/DP/stressed/control)",
-                            horizontal=True)
+                            horizontal=True,key="analysis_group_by")
         stats = replicate_statistics(comparison_data, by=group_by)
         show_table(stats, table_id="replicate_statistics", width="stretch", hide_index=True, height=300)
         downloads(stats, "selected_replicate_stats", title="Replicate statistics")
@@ -570,8 +593,9 @@ with st.container(key="bpf_main_analysis"):
                  "forms of the **same sequence/position-resolved peptide backbone**. This is not molar occupancy. "
                  "Gas-phase fragments, salts/adducts and unrelated species are excluded unless explicitly selected.")
         possible=sorted(set(analysis_selected.loc[analysis_selected["identified"],"modification"].fillna("").astype(str))-{ "", "None" })
+        widget_options(st.session_state,"analysis_ptm_targets",possible,multiple=True)
         targets=st.multiselect("PTM labels to include in denominator and show as modified",
-                               possible,default=[x for x in DEFAULT_PTMS if x in possible])
+                               possible,default=[x for x in DEFAULT_PTMS if x in possible],key="analysis_ptm_targets")
         fractions=modification_fractions(analysis_selected,targets)
         show_table(fractions, table_id="modification_fractions",width="stretch",hide_index=True,height=280)
         downloads(fractions,"relative_modification_ms_area",title="Relative modification")
@@ -579,7 +603,7 @@ with st.container(key="bpf_main_analysis"):
                    "a missing peptide is not assigned 0% or 100% occupancy.")
         if not fractions.empty:
             ptm_to_plot = st.selectbox(
-                "Modification chart", sorted(fractions["modification"].dropna().unique())
+                "Modification chart", sorted(fractions["modification"].dropna().unique()),key="analysis_ptm_chart"
             )
             # Use the *modification fraction* table here, not the peptide-area
             # table from the previous tab. Undefined ratios must not become 0%.
@@ -666,3 +690,5 @@ if uv_mapping_view == 'page':
 elif uv_mapping_view == 'dialog':
     set_mapping_view('main')
     open_uv_mapping_dialog(analysis_selected, comparison_catalog, dataset)
+
+remember_settings(st.session_state)

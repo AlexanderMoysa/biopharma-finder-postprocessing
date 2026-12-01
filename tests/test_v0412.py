@@ -45,7 +45,7 @@ def test_coincident_rt_full_labels_preserved():
     fig=go.Figure(go.Scatter(x=[9,10,11],y=[0,1,0]))
     out=add_peak_labels(fig,peaks,(9,11))
     assert len(out.layout.annotations)==1  # coincident apexes share a single RT label
-    assert all(a.x==10 and a.y==1 and a.yref=='y' and a.yshift>0 and not a.showarrow for a in out.layout.annotations)
+    assert all(a.x==10 and a.y==11 and a.yref=='y' and a.yanchor=='bottom' and not a.showarrow for a in out.layout.annotations)
     assert all(a.text=='10.000' for a in out.layout.annotations)
     assert out.layout.height==560
     assert not list(visible_peaks(peaks,(11,12)))
@@ -61,8 +61,8 @@ def test_range_display_only_and_export():
     assert len(fig.layout.annotations)==2
     assert '5.000' in fig.layout.annotations[0].text
     assert '6.000' in fig.layout.annotations[1].text
-    assert all(a.yref=='y' and a.yshift>0 and not a.showarrow for a in fig.layout.annotations)
-    assert [a.y for a in fig.layout.annotations]==[100,200]
+    assert all(a.yref=='y' and a.yanchor=='bottom' and not a.showarrow for a in fig.layout.annotations)
+    assert [a.y for a in fig.layout.annotations]==[110,210]
     assert chromatogram_bytes(trace,m.peaks,x_range=(4.5,6.2),y_range=(-10,220)).startswith(b'\x89PNG')
     assert b'<svg' in chromatogram_bytes(trace,m.peaks,ext='svg',x_range=(4.5,6.2),y_range=(-10,220))
     pd.testing.assert_frame_equal(before,m.peaks)
@@ -75,7 +75,7 @@ def test_overlay_keeps_original_axes_and_data():
     out=add_peak_labels(fig,[{'rt':1.5,'label':'Peak 1','y':2}],(1,2),(-2,5))
     assert len(out.layout.annotations)==1 and not fig.layout.annotations
     assert out.layout.plot_bgcolor=='white' and out.layout.paper_bgcolor=='white'
-    assert out.layout.annotations[0].y==2
+    assert out.layout.annotations[0].y==12
     assert out.layout.annotations[0].yref=='y'
     assert list(out.data[0].y)==[-1,4]
 
@@ -96,9 +96,9 @@ def test_raw_rt_labels_use_peak_coordinates_and_compact_height():
     out=add_peak_labels(fig,[dict(rt=r,y=v,label=f'Peak {i}',rt_only=True) for i,(r,v) in enumerate(zip(x[1:4],y[1:4]))],(9,11))
     assert out.layout.height==400
     assert [a.text for a in out.layout.annotations]==['10.000','10.100','10.200']
-    assert [a.y for a in out.layout.annotations]==[5,4,3]
-    assert all(a.yref=='y' and a.yshift>0 and not a.showarrow and a.textangle==-90 for a in out.layout.annotations)
-    assert all(a.yshift>0 for a in out.layout.annotations)
+    assert [a.y for a in out.layout.annotations]==[15,14,13]
+    assert all(a.yref=='y' and a.yanchor=='bottom' and not a.showarrow and a.textangle==-90 for a in out.layout.annotations)
+    assert all(a.yanchor=='bottom' for a in out.layout.annotations)
 
 
 def test_dual_axis_not_used_for_uv_scaling():

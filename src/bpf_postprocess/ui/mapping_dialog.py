@@ -13,9 +13,11 @@ from bpf_postprocess.processing.coverage_display import display_regions
 from bpf_postprocess.processing.combined_coverage import combine_residue_coverage
 from bpf_postprocess.reports.exports import csv_bytes, excel_bytes
 from bpf_postprocess.ui.table_columns import show_table
+from bpf_postprocess.ui.project_panel import remember_on_exit
 
 
 @st.dialog("Sequence Coverage Map · selected peptides only", width="large")
+@remember_on_exit
 def open_mapping_dialog(
     selected_rows: pd.DataFrame,
     all_imported_rows: pd.DataFrame,
@@ -108,18 +110,18 @@ def open_mapping_dialog(
             verified=confirmed and valid))
     st.markdown("**Mapping parameters**")
     pa,pb,pc=st.columns(3)
-    min_area=pa.number_input("Minimum selected-peptide MS Area",min_value=0.0,value=0.0,
+    min_area=pa.number_input("Minimum selected-peptide MS Area",min_value=0.0,value=0.0,key="map_setting_min_area",
                              help="Uses summed MS Area of selected component/charge-state records in this RAW")
-    min_conf=pb.number_input("Minimum confidence (%)",min_value=0.0,max_value=100.0,value=0.0,step=1.0,
+    min_conf=pb.number_input("Minimum confidence (%)",min_value=0.0,max_value=100.0,value=0.0,step=1.0,key="map_setting_min_conf",
                              help="0 includes MS-only and unknown-confidence identifications; upper confidence filter only if positive")
-    max_mass=pc.number_input("Maximum peptide mass (Da)",min_value=0.0,value=0.0,step=500.0,
+    max_mass=pc.number_input("Maximum peptide mass (Da)",min_value=0.0,value=0.0,step=500.0,key="map_setting_max_mass",
                              help="0 disables an additional mapping mass filter")
     pd_,pe,pf=st.columns(3)
-    min_signal=pd_.number_input("Minimum relative MS signal (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,
+    min_signal=pd_.number_input("Minimum relative MS signal (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="map_setting_min_signal",
                                 help="Our signal-based approximation, not Thermo's Recovery")
-    min_overlap=pe.number_input("Minimum overlap signal (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,
+    min_overlap=pe.number_input("Minimum overlap signal (%)",min_value=0.0,max_value=100.0,value=0.0,step=0.5,key="map_setting_min_overlap",
                                 help="Our local overlap-area proxy, not Thermo's recovery algorithm")
-    residues_per_row=int(pf.number_input("Residues per row",min_value=10,max_value=200,value=50,step=5))
+    residues_per_row=int(pf.number_input("Residues per row",min_value=10,max_value=200,value=50,step=5,key="map_setting_residues"))
     settings=dict(minimum_ms_area=min_area,minimum_confidence_pct=min_conf,
                   maximum_peptide_mass_da=max_mass,minimum_relative_signal_pct=min_signal,
                   minimum_overlap_signal_pct=min_overlap)

@@ -1,3 +1,11 @@
+# v0.4.18 — portable projects and vertical peak labels
+
+- Save and reopen a data-only `.bpfproject` ZIP containing original imported BF CSV, UV integration spreadsheets and raw UV text traces. Native BF inputs are compacted to their exact PMF and ExperimentSummary JSON, retaining the `.resultsbpf` name and Experiment.zip wrapper; no embedded MS RAW files are copied. Source paths and original BF RAW path references are recorded. The archive is for this application, not a full native Thermo backup.
+- Applied RAW labels, component/peptide selection, independent ID filters, comparison settings, sequence mapping settings, confirmed delays, UV matching and exclusions, and manual axes are serialized as JSON; no pickle. Input bytes and state checksums are verified on open, which uses only embedded files. Browser upload paths must be entered manually or supplied via local-path import.
+- Restore RT and peptide identification at UV apex + 10 mAU in data coordinates. Vertical labels use arrowless layout; remove the duplicate peptide list inside the figure. Preserve detailed mapping tables and hover. Manual ranges remain exact; crowded labels may need RT zoom.
+- User project archives are local and ignored by Git. Never publish project archives or experimental files.
+- Native Streamlit UI end-to-end testing remains required. Browser-only Plotly rendering checked on synthetic data.
+
 # v0.4.17 — UV–MS mapping window and scrolling
 
 The mapping button now opens a normal wide-page workspace; Compact window opens a native Streamlit modal with a scrollable content container, and Back to analysis returns to the main page. The custom dialog max-height/width CSS was removed. The main widget tree stays mounted to preserve filter and selection state. Mapping calculations, statistics, chromatograms and exports are unchanged. Table and chart native fullscreen remains available. Switching mode does not apply pending UV exclusion edits; use Apply UV peak exclusions first. Browser verification of the full Streamlit flow is still required.

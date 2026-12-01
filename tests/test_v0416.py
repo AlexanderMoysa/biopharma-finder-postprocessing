@@ -42,12 +42,11 @@ def test_empty_and_duplicate():
     with pytest.raises(ValueError): ms_association(m)
 
 
-def test_separate_peptide_key_and_rt():
+def test_vertical_peptide_and_rt_without_duplicate_key():
     _,_,m=example(); trace=UVData('trace:a','x.txt','sample','UV_VIS_1',214,{},pd.DataFrame({'time_min':[0,5,6,7,10],'signal_mau':[0,100,200,50,-1]}))
     fig=chromatogram_plot(trace,m.peaks,'All identified peptides')
-    table=fig.data[-1]
-    assert table.type=='table' and table.domain.y[1]<fig.layout.yaxis.domain[0]
-    assert any('1:G1-E4' in s for s in table.cells.values[2])
-    assert all(not a.showarrow and a.yshift>0 for a in fig.layout.annotations)
-    assert [a.y for a in fig.layout.annotations]==[100,200,50]
+    assert all(t.type!='table' for t in fig.data)
+    assert any('1:G1-E4' in a.text for a in fig.layout.annotations)
+    assert all(not a.showarrow and a.yanchor=='bottom' and a.textangle==-90 for a in fig.layout.annotations)
+    assert [a.y for a in fig.layout.annotations]==[110,210,60]
     assert list(fig.data[0].y)==trace.data.signal_mau.tolist()
