@@ -25,3 +25,7 @@ Sequence Coverage, Abundance (mol), Recovery, existing component and peptide fil
 - Use the native fullscreen button in the grid/Plotly toolbar to enter or exit fullscreen. No custom expansion checkbox.
 - RT and primary intensity limits are independent, with Auto and Reset axes. Alignment also supports separate MS group area limits. The raw UV preview supports a common-axis multi-trace overlay.
 - In annotated views, each integrated peak in the displayed RT range gets its own vertical label lane with RT to 3 decimals; full selected annotation text is wrapped, never truncated. No labels mode explicitly hides labels. Raw UV labels require a unique integration match. Very dense plots grow vertically; scroll the expanded panel. Native zoom may clip labels near the horizontal edges; use manual RT limits to reflow. PNG/SVG and interactive HTML in the mapping dialog use the chosen manual limits; batch exports use the full RT range. No mapping, area calculation or integration changes are made.
+
+## Workspace navigation (v0.4.17)
+
+Use **Merging UV and MS data** from either comparison tab to open the full-page workspace. Scroll the page normally to reach statistics, chromatograms and exports. **Compact window** opens a native dialog with its own scroll area and **Open full page** returns to the wide workspace. **Back to analysis** or **Close mapping** returns to the main analysis; native table and chart fullscreen buttons are unchanged. Apply UV exclusions before changing views.

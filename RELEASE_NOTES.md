@@ -1,3 +1,7 @@
+# v0.4.17 — UV–MS mapping window and scrolling
+
+The mapping button now opens a normal wide-page workspace; Compact window opens a native Streamlit modal with a scrollable content container, and Back to analysis returns to the main page. The custom dialog max-height/width CSS was removed. The main widget tree stays mounted to preserve filter and selection state. Mapping calculations, statistics, chromatograms and exports are unchanged. Table and chart native fullscreen remains available. Switching mode does not apply pending UV exclusion edits; use Apply UV peak exclusions first. Browser verification of the full Streamlit flow is still required.
+
 # v0.4.16 — MS association and chromatogram readability
 
 Selected-only MS group and component audits; group gap is configurable, mixed groups distinct, positive finite MS Area counted once per component (including missing RT), no alignment threshold. Peptide keys beneath the UV trace in interactive and static figures; RT labels without leader lines; alignment UV markers use measured trace signal, and automatic MS axis zero aligns with UV zero when visible. Native fullscreen retained; scoped wide dialog styling requires browser verification.

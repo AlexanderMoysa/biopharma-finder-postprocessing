@@ -1,4 +1,4 @@
-"""Independent modal, uses applied peptide/component selections and saved alignment."""
+"""Scrollable UV–MS workspace and native compact dialog; shared analytical content."""
 from __future__ import annotations
 import hashlib
 import io
@@ -37,9 +37,46 @@ def _ordered(frame,first):
     return frame[[c for c in first if c in frame]+[c for c in frame if c not in first]]
 
 
-@st.dialog('Merging UV and MS data · selected peptides',width='large')
+MAPPING_TITLE = 'Merging UV and MS data · selected peptides'
+MAPPING_VIEW_KEY = 'uv_mapping_presentation'
+
+
+def set_mapping_view(view):
+    if view not in ('main', 'page', 'dialog'):
+        raise ValueError(f'Unknown mapping view: {view}')
+    st.session_state[MAPPING_VIEW_KEY] = view
+
+
+def _switch_view(view):
+    set_mapping_view(view)
+    st.rerun()  # full app rerun: switch between native dialog and normal page
+
+
+@st.dialog(MAPPING_TITLE, width='large')
 def open_uv_mapping_dialog(selected, catalog, dataset):
-    st.markdown('''<style>[data-testid="stDialog"] [role="dialog"]:has(.uv-map-dialog-scope) {width:96vw!important;max-width:96vw!important;max-height:94vh!important;} </style><span class="uv-map-dialog-scope"></span>''',unsafe_allow_html=True)
+    # Let Streamlit own the modal geometry and focus. A native scroll container
+    # keeps the navigation buttons accessible even above long tables and charts.
+    a, b = st.columns(2)
+    if a.button('Open full page', key='uv_map_expand_page', type='primary'):
+        _switch_view('page')
+    if b.button('Close mapping', key='uv_map_close_dialog'):
+        _switch_view('main')
+    with st.container(height=480, border=False):
+        render_uv_mapping(selected, catalog, dataset, rerun_scope='fragment')
+
+
+def open_uv_mapping_page(selected, catalog, dataset):
+    st.header(MAPPING_TITLE)
+    a, b = st.columns(2)
+    if a.button('Compact window', key='uv_map_compact_window'):
+        _switch_view('dialog')
+    if b.button('Back to analysis', key='uv_map_back_to_analysis', type='primary'):
+        _switch_view('main')
+    st.caption('Full-page view. Scroll the browser page to see all tables, statistics, chromatograms and exports. Native table and plot fullscreen controls remain available.')
+    render_uv_mapping(selected, catalog, dataset, rerun_scope='app')
+
+
+def render_uv_mapping(selected, catalog, dataset, *, rerun_scope):
     st.caption('Only applied Component Explorer / peptide selections and current filters contribute. UV integration retains every peak, even if no selected MS peptide matches. Save and confirm RT alignment in the import panel first.')
     integration=st.session_state.get('uv_integration',[]); traces=st.session_state.get('uv_traces',[])
     if not integration:
@@ -88,9 +125,9 @@ def open_uv_mapping_dialog(selected, catalog, dataset):
     a,b=st.columns(2)
     if a.button('Apply UV peak exclusions',key='uv_map_apply_'+chosen):
         exclusions[chosen]={int(x.peak_no):str(x.exclusion_reason).strip() or 'Manual exclusion' for x in edit.itertuples() if not x.included}
-        st.session_state['uv_map_revision']=rev+1; st.rerun(scope='fragment')
+        st.session_state['uv_map_revision']=rev+1; st.rerun(scope=rerun_scope)
     if b.button('Include all UV peaks',key='uv_map_reset_'+chosen):
-        exclusions.pop(chosen,None); st.session_state['uv_map_revision']=rev+1; st.rerun(scope='fragment')
+        exclusions.pop(chosen,None); st.session_state['uv_map_revision']=rev+1; st.rerun(scope=rerun_scope)
     st.caption('Exclusion changes only UV-area denominators and comparison eligibility, not MS selection or BF coverage. No selected ID does not prove a peak is non-peptidic. MS Area fractions are not UV purity or molar abundance. Minor identified association means selected identified MS Area is ≤50% of all selected MS Area in the peak. With unidentified components filtered out, this is a selected-only statistic.')
     _downloads(grid,'uv_peak_summary','uv_map_summary')
     if not p.uv_area_valid.all(): st.warning('Invalid/negative UV areas retained in the audit but omitted from recalculated area percentages.')
