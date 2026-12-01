@@ -1,6 +1,6 @@
 # BioPharma Finder Post-processing
 
-**Version 0.4.22** — browser-measured peak labels, bounded 20 px horizontal / 15 px extra vertical shifts, short noncrossing leaders and responsive placement on zoom/resize. UV-first comparison and integration review remain unchanged. See [UV–MS comparison](docs/UV_MS_MAPPING.md#comparison-v0421).
+**Version 0.4.23** — manual expected disulfide connectivity, paired reduced/non-reduced BF post-processing, UV overlays and SS summaries; color-coded functional sections. See [Disulfide Mapping](docs/DISULFIDE_MAPPING.md). Existing adaptive labels and UV-first comparison remain unchanged.
 
 **Version 0.4.20** — highest-UV-apex-first local peak label placement; nearby collision-free positions, short noncrossing leader lines for shifted labels, bounded headroom and RT-only fallback. All analytical data retained.
 

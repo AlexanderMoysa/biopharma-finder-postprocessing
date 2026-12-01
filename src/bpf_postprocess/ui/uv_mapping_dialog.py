@@ -11,6 +11,7 @@ from bpf_postprocess.processing.uv_ms_mapping import map_uv_ms,association_stati
 from bpf_postprocess.ui.uv_alignment_panel import _id
 from bpf_postprocess.processing.ms_association import ms_association, INCLUDED, MIXED
 from bpf_postprocess.ui.table_columns import show_table,edit_table
+from bpf_postprocess.ui.section_styles import section_title
 from bpf_postprocess.ui.project_panel import remember_on_exit
 from bpf_postprocess.processing.uv_comparison import comparison_statistics,replicate_statistics
 from bpf_postprocess.ui.uv_comparison_panel import manual_controls,statistics_panel,integration_review
@@ -201,50 +202,51 @@ def render_uv_mapping(selected, catalog, dataset, *, rerun_scope):
     if trace is not None:
         sample_tables['Raw_UV_Trace']=trace.data.assign(experiment=r.experiment,raw_file=r.raw_file)
     st.download_button('Download full sample Excel workbook',excel_bytes(sample_tables),f'{_slug(r.raw_file)}_uv_ms.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key='uv_map_full_excel')
-    st.divider(); st.markdown('**Multi-sample UV comparison**')
-    st.caption('UV-first: match included UV peaks by RT and elution order, then compare relative UV areas and existing BF identifications independently. UV matching does not require MS identification. Ambiguous UV pairs need manual confirmation; unconfirmed MS alignment cannot support missed-integration evidence.')
-    ref=st.selectbox('Reference RAW',list(options),index=list(options).index(chosen),format_func=label,key='uv_map_reference_'+sig)
-    rr,rv,rc=options[ref]; ri=im[rr.integration_id]
-    compatible=[k for k,(s,vv,c) in options.items() if k!=ref and c.preparation==rc.preparation and c.preparation not in ('','Unspecified') and im[s.integration_id].channel.casefold()==ri.channel.casefold() and im[s.integration_id].wavelength_nm==ri.wavelength_nm and ri.wavelength_nm is not None]
-    targets=st.multiselect('Comparison RAW files',compatible,default=compatible,format_func=label,key='uv_map_targets_'+sig+ref)
-    tolerance=st.number_input('Maximum UV RT difference (min)',min_value=0.,max_value=10.,value=.06,step=.01,format='%.3f',key='uv_map_compare_tol')
-    ms_tol=st.number_input('Maximum corrected MS RT difference for integration review (min)',min_value=0.,max_value=10.,value=.06,step=.01,format='%.3f',key='uv_map_compare_ms_tol')
-    ambiguity=st.number_input('Ambiguous assignment RT cost margin (min)',min_value=0.,max_value=.1,value=.005,step=.001,format='%.3f',key='uv_map_compare_ambiguity')
-    if rc.preparation in ('','Unspecified'): st.info('Assign preparation in section 1 before comparing samples.')
-    if targets:
-        ref_result=build(ref); target_results={label(k):build(k) for k in targets}
-        scope=_id(ref,tuple(targets),st.session_state.get('comparison_session_epoch',0))
-        manual_scope=_id(ref,st.session_state.get('comparison_session_epoch',0))
-        overrides=manual_controls(ref_result,target_results,manual_scope,tolerance,ambiguity,rerun_scope,target_keys={label(k):k for k in targets})
-        try:
-            wide,long,unmatched=compare_uv_peaks(ref_result,target_results,tolerance,ms_rt_tolerance=ms_tol,full_ms=dataset.data,manual=overrides,ambiguity_min=ambiguity)
-        except ValueError as exc:
-            st.error(f'UV comparison: {exc}. Reset invalid manual matches after changing inputs or exclusions.');return
-        front=['reference_uv_peak_no','reference_uv_rt_min','reference_recalculated_uv_area_pct','reference_main_ms_label']
-        per_target=['status','target_uv_peak_no','target_uv_rt_min','target_recalculated_uv_area_pct','delta_uv_area_pct_points','relative_uv_area_change_pct','target_main_ms_label','ms_comparison_status','cross_sample_ms_status','uv_integration_review']
-        for k in targets:front.extend(f'{c} | {label(k)}' for c in per_target)
-        wide=_ordered(wide,front)
-        show_table(wide,table_id='uv_map_wide',hide_index=True,width='stretch',height=360); _downloads(wide,'uv_ms_comparison','uv_map_wide')
-        if not unmatched.empty:
-            st.markdown('**Unpaired target UV peaks · including MS integration-review evidence**')
-            extra_front=['target_run','status','target_uv_peak_no','target_uv_rt_min','target_recalculated_uv_area_pct','target_main_ms_label','cross_sample_ms_status','cross_sample_ms_rt_min','uv_integration_review']
-            show_table(_ordered(unmatched,extra_front),table_id='uv_cmp_unpaired_targets',hide_index=True,width='stretch',height=280)
-            _downloads(unmatched,'unpaired_target_peaks','uv_map_unmatched')
-        summary,ms_stats=comparison_statistics(long)
-        metadata=pd.DataFrame([{'target_run':label(k),'sample':options[k][2].sample,'sample_group':options[k][2].sample_group} for k in targets])
-        sample_stats,group_stats=replicate_statistics(long,metadata,{'target_run':label(ref),'sample':rc.sample,'sample_group':rc.sample_group})
-        statistics_panel(long,summary,ms_stats,sample_stats,group_stats,scope)
-        comparison_traces={label(k):tm.get(options[k][0].trace_id) for k in [ref,*targets]}
-        integration_review(long,label(ref),comparison_traces,scope)
-        with st.expander('Complete comparison audit'):
-            show_table(long,table_id='uv_map_long',hide_index=True,width='stretch')
-            _downloads(long,'uv_ms_comparison_audit','uv_map_long')
-        tables={'UV_Comparison':wide,'Comparison_Audit':long,'Unpaired_Targets':unmatched,'UV_Profile_Statistics':summary,'MS_Consistency_Statistics':ms_stats,'Sample_Replicates':sample_stats,'Group_Sample_Means':group_stats,'UV_Integration_Review':long.loc[long.status.isin(['Reference only','Target only'])]}
-        all_results=[ref_result,*target_results.values()]
-        bundles=[{name:table.assign(experiment=m.peaks.experiment.iloc[0],raw_file=m.peaks.raw_file.iloc[0]) for name,table in _tables(m,gap).items()} for m in all_results]
-        for name in bundles[0]: tables[name]=pd.concat([bundle[name] for bundle in bundles],ignore_index=True)
-        st.download_button('Download merged comparison Excel workbook',excel_bytes(tables),'uv_ms_multi_sample.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key='uv_map_multi_xlsx')
-    else: st.info('Select eligible comparator RAWs to create a reference-based merged table. Reduced and non-reduced are kept separate.')
+    with st.container(key='section_uv_comparison'):
+        section_title('Multi-sample UV comparison', 'comparison')
+        st.caption('UV-first: match included UV peaks by RT and elution order, then compare relative UV areas and existing BF identifications independently. UV matching does not require MS identification. Ambiguous UV pairs need manual confirmation; unconfirmed MS alignment cannot support missed-integration evidence.')
+        ref=st.selectbox('Reference RAW',list(options),index=list(options).index(chosen),format_func=label,key='uv_map_reference_'+sig)
+        rr,rv,rc=options[ref]; ri=im[rr.integration_id]
+        compatible=[k for k,(s,vv,c) in options.items() if k!=ref and c.preparation==rc.preparation and c.preparation not in ('','Unspecified') and im[s.integration_id].channel.casefold()==ri.channel.casefold() and im[s.integration_id].wavelength_nm==ri.wavelength_nm and ri.wavelength_nm is not None]
+        targets=st.multiselect('Comparison RAW files',compatible,default=compatible,format_func=label,key='uv_map_targets_'+sig+ref)
+        tolerance=st.number_input('Maximum UV RT difference (min)',min_value=0.,max_value=10.,value=.06,step=.01,format='%.3f',key='uv_map_compare_tol')
+        ms_tol=st.number_input('Maximum corrected MS RT difference for integration review (min)',min_value=0.,max_value=10.,value=.06,step=.01,format='%.3f',key='uv_map_compare_ms_tol')
+        ambiguity=st.number_input('Ambiguous assignment RT cost margin (min)',min_value=0.,max_value=.1,value=.005,step=.001,format='%.3f',key='uv_map_compare_ambiguity')
+        if rc.preparation in ('','Unspecified'): st.info('Assign preparation in section 1 before comparing samples.')
+        if targets:
+            ref_result=build(ref); target_results={label(k):build(k) for k in targets}
+            scope=_id(ref,tuple(targets),st.session_state.get('comparison_session_epoch',0))
+            manual_scope=_id(ref,st.session_state.get('comparison_session_epoch',0))
+            overrides=manual_controls(ref_result,target_results,manual_scope,tolerance,ambiguity,rerun_scope,target_keys={label(k):k for k in targets})
+            try:
+                wide,long,unmatched=compare_uv_peaks(ref_result,target_results,tolerance,ms_rt_tolerance=ms_tol,full_ms=dataset.data,manual=overrides,ambiguity_min=ambiguity)
+            except ValueError as exc:
+                st.error(f'UV comparison: {exc}. Reset invalid manual matches after changing inputs or exclusions.');return
+            front=['reference_uv_peak_no','reference_uv_rt_min','reference_recalculated_uv_area_pct','reference_main_ms_label']
+            per_target=['status','target_uv_peak_no','target_uv_rt_min','target_recalculated_uv_area_pct','delta_uv_area_pct_points','relative_uv_area_change_pct','target_main_ms_label','ms_comparison_status','cross_sample_ms_status','uv_integration_review']
+            for k in targets:front.extend(f'{c} | {label(k)}' for c in per_target)
+            wide=_ordered(wide,front)
+            show_table(wide,table_id='uv_map_wide',hide_index=True,width='stretch',height=360); _downloads(wide,'uv_ms_comparison','uv_map_wide')
+            if not unmatched.empty:
+                st.markdown('**Unpaired target UV peaks · including MS integration-review evidence**')
+                extra_front=['target_run','status','target_uv_peak_no','target_uv_rt_min','target_recalculated_uv_area_pct','target_main_ms_label','cross_sample_ms_status','cross_sample_ms_rt_min','uv_integration_review']
+                show_table(_ordered(unmatched,extra_front),table_id='uv_cmp_unpaired_targets',hide_index=True,width='stretch',height=280)
+                _downloads(unmatched,'unpaired_target_peaks','uv_map_unmatched')
+            summary,ms_stats=comparison_statistics(long)
+            metadata=pd.DataFrame([{'target_run':label(k),'sample':options[k][2].sample,'sample_group':options[k][2].sample_group} for k in targets])
+            sample_stats,group_stats=replicate_statistics(long,metadata,{'target_run':label(ref),'sample':rc.sample,'sample_group':rc.sample_group})
+            statistics_panel(long,summary,ms_stats,sample_stats,group_stats,scope)
+            comparison_traces={label(k):tm.get(options[k][0].trace_id) for k in [ref,*targets]}
+            integration_review(long,label(ref),comparison_traces,scope)
+            with st.expander('Complete comparison audit'):
+                show_table(long,table_id='uv_map_long',hide_index=True,width='stretch')
+                _downloads(long,'uv_ms_comparison_audit','uv_map_long')
+            tables={'UV_Comparison':wide,'Comparison_Audit':long,'Unpaired_Targets':unmatched,'UV_Profile_Statistics':summary,'MS_Consistency_Statistics':ms_stats,'Sample_Replicates':sample_stats,'Group_Sample_Means':group_stats,'UV_Integration_Review':long.loc[long.status.isin(['Reference only','Target only'])]}
+            all_results=[ref_result,*target_results.values()]
+            bundles=[{name:table.assign(experiment=m.peaks.experiment.iloc[0],raw_file=m.peaks.raw_file.iloc[0]) for name,table in _tables(m,gap).items()} for m in all_results]
+            for name in bundles[0]: tables[name]=pd.concat([bundle[name] for bundle in bundles],ignore_index=True)
+            st.download_button('Download merged comparison Excel workbook',excel_bytes(tables),'uv_ms_multi_sample.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key='uv_map_multi_xlsx')
+        else: st.info('Select eligible comparator RAWs to create a reference-based merged table. Reduced and non-reduced are kept separate.')
     st.markdown('**Batch download**')
     batch=st.multiselect('RAWs to export',list(options),default=[chosen],format_func=label,key='uv_map_batch_'+sig)
     if batch and st.button('Prepare batch ZIP',key='uv_map_prepare_batch'):

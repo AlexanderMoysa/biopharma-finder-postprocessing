@@ -137,4 +137,7 @@ def uv_import_panel(dataset):
             show_table(d,table_id='uv_trace_points',hide_index=True,width='stretch',height=300)
             _export(d,'uv_trace_csv','uv_trace.csv')
     from bpf_postprocess.ui.uv_alignment_panel import alignment_panel
-    alignment_panel(dataset, matched, integration, traces)
+    with st.container(key="section_alignment"):
+        from bpf_postprocess.ui.section_styles import section_title
+        section_title("RT Alignment", "alignment")
+        alignment_panel(dataset, matched, integration, traces)

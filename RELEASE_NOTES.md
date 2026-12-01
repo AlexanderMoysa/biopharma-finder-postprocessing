@@ -1,3 +1,11 @@
+# v0.4.23 — manual disulfide mapping and section navigation
+
+- Color-coded functional section frames and headings, without changing analytical data.
+- New full-page Disulfide Mapping workspace, manual expected cysteine pairs with confirmation, reference sequence verification, paired Reduced/Non-reduced RAW selection from the same BF experiment, independent confidence and applied-exclusion scope.
+- Existing BF SS annotations only. Enumerates occurrence-level candidate bonds with connected peptide complexes; distinguishes unique inference, native-compatible ambiguity, non-native and repeated/intermolecular possibilities. Does not claim MS/MS site localization or infer new IDs. Bounded enumeration; complex cases remain unresolved.
+- Search for exact constituent sequence regions in Reduced BF output, without RT matching across preparations. Report residual SS IDs, measured mass balance for unmodified parents, per-pair coverage, signal and UV statistics; exact-ID multi-sample SS signal matrix. Missing observations remain explicit.
+- Confirmed UV alignments support existing integrated peak associations and original dual-trace overlay with adaptive labels, HTML/PNG/SVG export. MS-only analysis works without UV. Expected structures, analysis choices and displayed columns persist in .bpfproject, no schema bump.
+
 # v0.4.22 — measured, responsive chromatogram labels
 
 - Default interactive labelled UV chromatograms and exported HTML use the actual rotated Plotly SVG annotation bounds and current axis pixel lengths. Priority remains descending measured UV intensity. Keep the apex + 10 mAU position whenever it fits; search at one-pixel increments within ±20 px horizontally and +15 px vertically. Reject overlapping text, crossing leader lines, and label placement on the UV trace. Only displaced labels get a line. Compact RT-only or omitted labels are counted; data are preserved.
