@@ -38,8 +38,17 @@ def chromatogram_view(key, x_defaults, y_defaults, build, *, secondary_defaults=
         st.caption('Display only — does not change integrated peaks or mapping. Highest UV peaks are labelled first. Only displaced labels get a leader line. Use manual RT limits or Auto Intensity to inspect crowded regions.')
     fig=build(xr,yr)
     if sr is not None: fig.update_layout(yaxis2=dict(range=list(sr),autorange=False,tickmode="auto",tickvals=None))
-    st.plotly_chart(fig,width='stretch',theme=None,key=key+'_figure',config={'scrollZoom':True,'displaylogo':False})
+    from bpf_postprocess.reports.adaptive_chromatogram import adaptive_chromatogram_html
+    meta=fig.layout.meta if isinstance(fig.layout.meta,dict) else {}
+    adaptive=bool(meta.get('adaptive_peak_labels',{}).get('peaks'))
+    native=st.checkbox('Native Plotly view (fallback)',key=key+'_native_plot',value=False,
+                       help='Fixed-size label layout; use the adaptive view for accurate placement after zoom.') if adaptive else True
+    if not native:
+        from streamlit.components.v1 import html
+        html(adaptive_chromatogram_html(fig),height=int(fig.layout.height or 560)+32,scrolling=False)
+    else:
+        st.plotly_chart(fig,width='stretch',theme=None,key=key+'_figure',config={'scrollZoom':True,'displaylogo':False})
     counts=fig.layout.meta.get('peak_labels',{}) if isinstance(fig.layout.meta,dict) else {}
-    if counts.get('compact') or counts.get('omitted'):
+    if native and (counts.get('compact') or counts.get('omitted')):
         st.caption(f"Crowded labels: {counts.get('compact',0)} RT-only, {counts.get('omitted',0)} omitted. Narrow the RT range or increase the intensity limit; all peak data remain in the tables.")
     return fig,xr,yr

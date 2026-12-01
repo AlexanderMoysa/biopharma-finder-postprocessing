@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "biopharma-postprocess"
-version = "0.4.21"
+version = "0.4.22"
 description = "Modular peptide-mapping post-processing for Thermo BioPharma Finder exports"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -32,3 +32,6 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+
+[tool.setuptools.package-data]
+"bpf_postprocess.reports" = ["adaptive_peak_labels.js"]

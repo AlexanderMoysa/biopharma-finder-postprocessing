@@ -35,3 +35,7 @@ Sequence Coverage, Abundance (mol), Recovery, existing component and peptide fil
 ## Workspace navigation (v0.4.17)
 
 Use **Merging UV and MS data** from either comparison tab to open the full-page workspace. Scroll the page normally to reach statistics, chromatograms and exports. **Compact window** opens a native dialog with its own scroll area and **Open full page** returns to the wide workspace. **Back to analysis** or **Close mapping** returns to the main analysis; native table and chart fullscreen buttons are unchanged. Apply UV exclusions before changing views.
+
+### Responsive label layout (v0.4.22)
+
+Labelled UV charts use an offline embedded Plotly HTML document that measures rotated SVG text and the actual plot axes. Highest UV apex first; the initial anchor is apex + 10 mAU. Only displaced labels get leaders, with ±20 CSS px horizontal and +15 CSS px extra upward search limits. Re-layout runs on browser zoom/reset, viewport resize and fullscreen. If a full annotation does not fit, try wrapped text, then RT only, then omit that visual label. The status reports compact/omitted labels; all original UV points and table data remain. PNG/SVG/PDF measure text via Matplotlib. The native Plotly view is a fixed-size fallback. Fullscreen in the adaptive chart depends on iframe permissions; standalone exported HTML supports browser fullscreen. Manual ranges and UV-first analytical results are not changed.

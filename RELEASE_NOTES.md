@@ -1,3 +1,10 @@
+# v0.4.22 — measured, responsive chromatogram labels
+
+- Default interactive labelled UV chromatograms and exported HTML use the actual rotated Plotly SVG annotation bounds and current axis pixel lengths. Priority remains descending measured UV intensity. Keep the apex + 10 mAU position whenever it fits; search at one-pixel increments within ±20 px horizontally and +15 px vertically. Reject overlapping text, crossing leader lines, and label placement on the UV trace. Only displaced labels get a line. Compact RT-only or omitted labels are counted; data are preserved.
+- Recompute on Plotly axis changes, zoom/reset, viewport resize and fullscreen. The embedded offline HTML uses SVG line traces rather than WebGL for browser compatibility, preserving every signal point. No additional libraries or online services. Native Plotly view remains available as a fixed-size fallback, including its original fullscreen control. Fullscreen in the adaptive iframe depends on host permissions. Standalone HTML also has fullscreen.
+- PNG/SVG/PDF static exports use actual Matplotlib text extents and the same reduced search limits, not browser measurements. Manual axes, original data, project format, Main peptide, UV-first matching, MS integration review and statistics are unchanged. The native fallback preference is saved with the existing project state.
+- Optional Chromium regression checks measure rendered text boxes after zoom and resize; Streamlit end-to-end rendering still needs verification on the installed environment.
+
 # v0.4.21 — UV-first profile comparison
 
 - Primary one-to-one UV RT matching, preserving elution order and independent of MS ID; adjustable tolerances and manual correspondence. Original and recalculated relative UV areas retained, including unmatched peaks; no imputed UV area.

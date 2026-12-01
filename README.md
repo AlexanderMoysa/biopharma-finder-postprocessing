@@ -1,6 +1,6 @@
 # BioPharma Finder Post-processing
 
-**Version 0.4.21** — UV-first, one-to-one ordered RT matching; separate MS composition comparison, existing BF ID evidence for unmatched UV peaks, manual UV correspondence, descriptive statistics and integration review. See [UV–MS comparison](docs/UV_MS_MAPPING.md#comparison-v0421).
+**Version 0.4.22** — browser-measured peak labels, bounded 20 px horizontal / 15 px extra vertical shifts, short noncrossing leaders and responsive placement on zoom/resize. UV-first comparison and integration review remain unchanged. See [UV–MS comparison](docs/UV_MS_MAPPING.md#comparison-v0421).
 
 **Version 0.4.20** — highest-UV-apex-first local peak label placement; nearby collision-free positions, short noncrossing leader lines for shifted labels, bounded headroom and RT-only fallback. All analytical data retained.
 

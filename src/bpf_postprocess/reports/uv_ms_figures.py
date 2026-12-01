@@ -64,7 +64,7 @@ def chromatogram_bytes(trace, peaks, mode='Main peptide', ext='png', *, x_range=
         if q.leader:
             ax.plot([q.peak['rt'],q.x],[q.peak['y'],q.y],color='#777777',lw=.6,zorder=3)
         ax.annotate('\n'.join(q.lines),(q.x,q.y),rotation=90,
-                    ha='center',va='bottom',fontsize=FONT_SIZE*.75,color='#202020',clip_on=True)
+                    ha='center',va='bottom',fontsize=FONT_SIZE*.75,family='DejaVu Sans',parse_math=False,color='#202020',clip_on=True)
     compact=sum(q.compact for q in positions); omitted=len({(p['rt'],p['y'],tuple(peak_text(p))) for p in labels})-len(positions)
     if compact or omitted:
         fig.text(.085,.025,f'Label layout: {compact} RT-only, {omitted} omitted; see peak table for full IDs.',fontsize=8)

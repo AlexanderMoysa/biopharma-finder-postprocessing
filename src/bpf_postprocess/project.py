@@ -134,7 +134,7 @@ WIDGET_PREFIXES = ('filter_','analysis_','comparison_targets_','id_type_selector
 def widget_key(key):
     if not isinstance(key,str) or key.startswith(('map_proteins_all_','map_proteins_targets_','map_proteins_clear_')): return False
     if key.endswith(('_all','_clear','_apply','_download','_csv','_xlsx','_png','_svg','_reset','_enabled_button')): return False
-    return key in WIDGET_KEYS or key.startswith(WIDGET_PREFIXES) or (key.startswith(('uv_trace_plot_','uv_compare_','uv_map_chrom_','uv_al_overlay_')) and key.endswith(('_auto','_lo','_hi')))
+    return key in WIDGET_KEYS or key.startswith(WIDGET_PREFIXES) or (key.startswith(('uv_trace_plot_','uv_compare_','uv_map_chrom_','uv_al_overlay_')) and key.endswith(('_auto','_lo','_hi','_native_plot')))
 
 
 def snapshot_state(state):

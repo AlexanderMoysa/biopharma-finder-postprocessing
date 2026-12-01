@@ -48,8 +48,8 @@ def peak_text(p):
 
 
 # Screen-space search limits. No unbounded stacking or repeated Y expansion.
-MAX_X_SHIFT = 48
-MAX_Y_SHIFT = 24
+MAX_X_SHIFT = 20
+MAX_Y_SHIFT = 15
 FONT_SIZE = 10
 GAP = 3
 
@@ -69,16 +69,21 @@ class Placement:
 
 @lru_cache(maxsize=4096)
 def text_size(lines):
-    """Estimate rotated text bounds using font metrics, with safety padding.
+    """Measure the actual rotated Matplotlib text at 96 dpi (CSS pixels).
 
-    Plotly uses the browser font; Matplotlib metrics are a conservative proxy,
-    not a live browser measurement. Coordinates are CSS pixels at design size.
+    This is also the fixed-size fallback for non-adaptive Plotly figures;
+    browser plots use their own actual SVG annotation bounds instead.
     """
-    from matplotlib.font_manager import FontProperties
-    from matplotlib.textpath import TextToPath
-    prop = FontProperties(family='DejaVu Sans', size=FONT_SIZE)
-    width = max(TextToPath().get_text_width_height_descent(t, prop, False)[0] for t in lines)
-    return 13*len(lines)+4, width*1.10+5
+    from matplotlib.figure import Figure
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    fig = Figure(figsize=(1, 1), dpi=96)
+    canvas = FigureCanvasAgg(fig)
+    text = fig.text(.5, .5, '\n'.join(lines), rotation=90, ha='center',
+                    va='bottom', fontsize=FONT_SIZE*.75, family='DejaVu Sans',
+                    parse_math=False)
+    bounds = text.get_window_extent(renderer=canvas.get_renderer())
+    return bounds.width+2, bounds.height+2
+
 
 
 def _overlap(a, b):
@@ -104,8 +109,8 @@ def _segment_box(segment, box):
 
 # Repel only as far as necessary, with attraction to the original position:
 # a finite nearest-candidate search rather than a force simulation.
-_CANDIDATES=sorted(((dx,dy) for dx in range(-MAX_X_SHIFT,MAX_X_SHIFT+1,4)
-                    for dy in range(0,MAX_Y_SHIFT+1,4)),
+_CANDIDATES=sorted(((dx,dy) for dx in range(-MAX_X_SHIFT,MAX_X_SHIFT+1)
+                    for dy in range(0,MAX_Y_SHIFT+1)),
                    key=lambda a:(a[0]**2+a[1]**2,abs(a[0]),a[1],a[0]))
 
 
@@ -207,6 +212,7 @@ def add_peak_labels(fig, peaks, x_range, y_range=None, *, body_height=None, nati
     import plotly.graph_objects as go
     out=go.Figure(fig); xr=axis_range(*x_range)
     yr=axis_range(*y_range) if y_range is not None else None
+    peaks=list(peaks)
     labels=list(visible_peaks(peaks,xr,yr))
     height=body_height or out.layout.height or 560
     out.update_layout(template='plotly_white',height=height,paper_bgcolor='white',
@@ -229,10 +235,12 @@ def add_peak_labels(fig, peaks, x_range, y_range=None, *, body_height=None, nati
     else:
         positions=label_positions(labels,xr,yr,width,panel_height,signal=signal)
     out.update_layout(yaxis=dict(range=list(yr),autorange=False))
+    base_shape_count=len(out.layout.shapes)
+    base_annotation_count=len(out.layout.annotations)
     for q in positions:
         p=q.peak
-        # All endpoints are data coordinates, not pixel offsets. This preserves
-        # leader geometry when the figure is zoomed or resized.
+        # Fixed-size fallback only. Adaptive HTML replaces these generated
+        # annotations and leaders using actual browser dimensions.
         if q.leader:
             out.add_shape(type='line',xref='x',yref='y',x0=p['rt'],y0=p['y'],x1=q.x,y1=q.y,
                           line=dict(color='#777777',width=.8),layer='above')
@@ -243,6 +251,22 @@ def add_peak_labels(fig, peaks, x_range, y_range=None, *, body_height=None, nati
     meta=dict(out.layout.meta) if isinstance(out.layout.meta,dict) else {}
     meta['peak_labels']={'visible':len(positions),'compact':sum(q.compact for q in positions),
                          'omitted':len({(p['rt'],p['y'],tuple(peak_text(p))) for p in labels})-len(positions)}
+    candidates=[]; seen=set()
+    for p in peaks:
+        rt,y=float(p['rt']),float(p['y'])
+        if not (math.isfinite(rt) and math.isfinite(y)): continue
+        full=tuple(peak_text(p)); compact=(f"{rt:.3f}",)
+        signature=(rt,y,full)
+        if signature in seen: continue
+        seen.add(signature)
+        wrapped=tuple(textwrap.wrap(" ".join(full),width=25,break_long_words=True,break_on_hyphens=False))
+        variants=list(dict.fromkeys((full,wrapped,compact))) if full!=compact else [compact]
+        # Escaped, so peptide annotations are literal text, never HTML markup.
+        candidates.append(dict(rt=rt,y=y,variants=["<br>".join(escape(line) for line in v) for v in variants],
+                               compact_text=escape(compact[0])))
+    meta['adaptive_peak_labels']=dict(peaks=candidates,base_shape_count=base_shape_count,
+        base_annotation_count=base_annotation_count,offset_mau=PEAK_LABEL_OFFSET_MAU,
+        font_size=FONT_SIZE,max_dx=MAX_X_SHIFT,max_dy=MAX_Y_SHIFT,gap=GAP)
     out.update_layout(meta=meta)
     # Align zero of the MS scale to UV zero, when both are visible. No data are
     # clipped or moved; only the secondary axis display changes.

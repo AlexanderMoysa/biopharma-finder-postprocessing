@@ -17,6 +17,7 @@ from bpf_postprocess.ui.uv_comparison_panel import manual_controls,statistics_pa
 from bpf_postprocess.reports.exports import csv_bytes,excel_bytes
 from bpf_postprocess.ui.chromatogram_view import chromatogram_view
 from bpf_postprocess.reports.chromatogram_layout import data_range
+from bpf_postprocess.reports.adaptive_chromatogram import adaptive_chromatogram_html
 from bpf_postprocess.reports.uv_ms_figures import chromatogram_plot,chromatogram_bytes,statistics_plot,statistics_bytes
 
 
@@ -183,7 +184,7 @@ def render_uv_mapping(selected, catalog, dataset, *, rerun_scope):
             lambda x,y: chromatogram_plot(trace,p,mode,x_range=x,y_range=y))
         a,b,c=st.columns(3)
         for col,ext in [(a,'png'),(b,'svg')]: col.download_button('Chromatogram '+ext.upper(),chromatogram_bytes(trace,p,mode,ext,x_range=xr,y_range=yr),f'{_slug(r.raw_file)}_uv_ms.{ext}',f'image/{"svg+xml" if ext=="svg" else ext}',key='uv_chrom_'+ext)
-        c.download_button('Interactive HTML',fig.to_html(include_plotlyjs=True).encode(),f'{_slug(r.raw_file)}_uv_ms.html','text/html',key='uv_chrom_html')
+        c.download_button('Interactive HTML',adaptive_chromatogram_html(fig).encode(),f'{_slug(r.raw_file)}_uv_ms.html','text/html',key='uv_chrom_html')
     st.markdown('**UV–MS detailed mapping**')
     peak=st.selectbox('Show components of UV peak',['All peaks']+p.peak_no.tolist(),format_func=lambda x:str(x) if isinstance(x,str) else f'{x} · {p.loc[p.peak_no.eq(x),"rt_min"].iloc[0]:.4f} min',key='uv_map_detail_peak_'+chosen)
     comp=result.components; peptides=result.peptides
@@ -260,5 +261,5 @@ def render_uv_mapping(selected, catalog, dataset, *, rerun_scope):
                 if t is not None:
                     z.writestr(folder+'/Raw_UV_Trace.csv',csv_bytes(t.data))
                     z.writestr(folder+'/chromatogram.png',chromatogram_bytes(t,m.peaks,mode)); z.writestr(folder+'/chromatogram.svg',chromatogram_bytes(t,m.peaks,mode,'svg'))
-                    z.writestr(folder+'/chromatogram.html',chromatogram_plot(t,m.peaks,mode).to_html(include_plotlyjs=True).encode())
+                    z.writestr(folder+'/chromatogram.html',adaptive_chromatogram_html(chromatogram_plot(t,m.peaks,mode)).encode())
         st.download_button('Download batch ZIP',out.getvalue(),'uv_ms_batch.zip','application/zip',key='uv_map_batch_download')
