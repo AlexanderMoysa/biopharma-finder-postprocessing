@@ -1,3 +1,9 @@
+# v0.4.20 — priority-based chromatogram labels
+
+- Process peaks by descending measured UV intensity at their integrated RT. The preferred position remains apex + 10 mAU; only labels needing displacement get a thin line back to the original apex. A bounded nearest-position search (48 px horizontal / 24 px upward at design size) rejects overlapping label boxes, leader intersections, and label placement over the UV trace. Long IDs may wrap; if no safe placement exists, show RT only or omit that visual label, with counts reported. All data, markers, and tables remain unchanged.
+- Automatic intensity headroom is bounded and does not grow the plot by stacking annotations. Manual ranges are unchanged. Static PNG/SVG/PDF exports and interactive charts use the same placement algorithm. Native Plotly zoom/resizing does not recompute the layout; manual RT/intensity range changes rebuild it. Font metrics and interactive viewport size are estimates; overlap prevention is not guaranteed at all responsive sizes. No new dependencies, analytical or project-format changes.
+- Chromium SVG-trace synthetic check at 1200 px figure width: 22 of 24 labels placed, no text bounding-box overlaps. WebGL and complete Streamlit UI were unavailable for this check.
+
 # v0.4.19 — exact horizontal peak label alignment
 
 - All RT and peptide annotations are centered at the integrated UV RT, with zero horizontal offset. Base height remains measured UV signal + 10 mAU; only upward offsets are allowed to avoid label collisions. Automatic intensity mode reserves additional space when needed; exact manual axis ranges are preserved. Very dense labels may still require RT zoom or additional manual intensity headroom.

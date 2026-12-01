@@ -1,5 +1,7 @@
 # BioPharma Finder Post-processing
 
+**Version 0.4.20** — highest-UV-apex-first local peak label placement; nearby collision-free positions, short noncrossing leader lines for shifted labels, bounded headroom and RT-only fallback. All analytical data retained.
+
 **Version 0.4.19** — strict UV RT anchoring for all chromatogram labels; no horizontal shifts in interactive or static plots. Crowded labels may move upward only.
 
 **Version 0.4.18** — portable Save/Open Project archives (`.bpfproject`), complete imported analysis sources without embedded MS RAW payloads, original path registry, applied filters and selections, confirmed alignment, vertical peak annotations at UV apex + 10 mAU. See [Project files](docs/PROJECT_FILES.md).

@@ -55,16 +55,16 @@ def test_range_display_only_and_export():
     _,_,m=example()
     trace=UVData('trace:a','x.txt','sample','UV_VIS_1',214,{},pd.DataFrame({'time_min':[0,5,6,7,10],'signal_mau':[0,100,200,50,-1]}))
     before=m.peaks.copy(deep=True)
-    fig=chromatogram_plot(trace,m.peaks,'All identified peptides',x_range=(4.5,6.2),y_range=(-10,220))
+    fig=chromatogram_plot(trace,m.peaks,'All identified peptides',x_range=(4.5,6.2),y_range=(-10,400))
     assert list(fig.layout.xaxis.range)==[4.5,6.2]
-    assert list(fig.layout.yaxis.range)==[-10,220]
+    assert list(fig.layout.yaxis.range)==[-10,400]
     assert len(fig.layout.annotations)==2
     assert '5.000' in fig.layout.annotations[0].text
     assert '6.000' in fig.layout.annotations[1].text
     assert all(a.yref=='y' and a.yanchor=='bottom' and not a.showarrow for a in fig.layout.annotations)
-    assert [a.y for a in fig.layout.annotations]==[110,210]
-    assert chromatogram_bytes(trace,m.peaks,x_range=(4.5,6.2),y_range=(-10,220)).startswith(b'\x89PNG')
-    assert b'<svg' in chromatogram_bytes(trace,m.peaks,ext='svg',x_range=(4.5,6.2),y_range=(-10,220))
+    assert all(a.y>=base for a,base in zip(fig.layout.annotations,[110,210]))
+    assert chromatogram_bytes(trace,m.peaks,x_range=(4.5,6.2),y_range=(-10,400)).startswith(b'\x89PNG')
+    assert b'<svg' in chromatogram_bytes(trace,m.peaks,ext='svg',x_range=(4.5,6.2),y_range=(-10,400))
     pd.testing.assert_frame_equal(before,m.peaks)
     assert list(fig.data[0].y)==trace.data.signal_mau.tolist()
     assert not chromatogram_plot(trace,m.peaks,'No labels').layout.annotations
@@ -72,7 +72,7 @@ def test_range_display_only_and_export():
 
 def test_overlay_keeps_original_axes_and_data():
     fig=go.Figure(go.Scatter(x=[1,2],y=[-1,4]))
-    out=add_peak_labels(fig,[{'rt':1.5,'label':'Peak 1','y':2}],(1,2),(-2,5))
+    out=add_peak_labels(fig,[{'rt':1.5,'label':'Peak 1','y':2}],(1,2),(-2,30))
     assert len(out.layout.annotations)==1 and not fig.layout.annotations
     assert out.layout.plot_bgcolor=='white' and out.layout.paper_bgcolor=='white'
     assert out.layout.annotations[0].y==12
@@ -80,10 +80,11 @@ def test_overlay_keeps_original_axes_and_data():
     assert list(out.data[0].y)==[-1,4]
 
 
-def test_manual_viewport_excludes_only_invisible_apex_labels():
+def test_manual_viewport_preserves_limits_and_reports_insufficient_headroom():
     fig=go.Figure(go.Scatter(x=[1,2,3],y=[1,100,2]))
     out=add_peak_labels(fig,[dict(rt=1,y=1,label='Peak 1'),dict(rt=2,y=100,label='Peak 2'),dict(rt=3,y=2,label='Peak 3')],(1,3),(0,10))
-    assert [a.x for a in out.layout.annotations]==[1,3]
+    assert not out.layout.annotations
+    assert out.layout.meta['peak_labels']['omitted']==2
     assert list(out.layout.yaxis.range)==[0,10]
     assert list(out.data[0].y)==[1,100,2]
 

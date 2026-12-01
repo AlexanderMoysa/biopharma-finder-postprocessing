@@ -5,7 +5,7 @@ import numpy as np
 import plotly.graph_objects as go
 from . import exports  # selects Agg backend
 from matplotlib import pyplot as plt
-from .chromatogram_layout import data_range, axis_range, add_peak_labels, visible_peaks, fit_auto_labels, label_positions
+from .chromatogram_layout import data_range, axis_range, add_peak_labels, visible_peaks, fit_auto_labels, label_positions, FONT_SIZE, peak_text
 
 from bpf_postprocess.processing.ms_association import INCLUDED, EXCLUDED, UNASSIGNED, AMBIGUOUS, MISSING, MIXED
 
@@ -32,7 +32,7 @@ def chromatogram_plot(trace, peaks, mode='Main peptide', *, x_range=None, y_rang
         fig.add_trace(go.Scatter(x=[p.rt_min],y=[y],mode='markers',marker={'color':c,'size':6},name=f'Peak {p.peak_no}',showlegend=False,
              text=[f'{label}<br>All selected IDs: {p.all_identified_peptides}<br>Original UV area: {p.relative_area_pct:.3f}%'],hovertemplate='%{text}<br>RT %{x:.4f} min<extra></extra>'))
         if mode!='No labels':
-            labels.append(dict(rt=p.rt_min,y=y,label=label,color=c,show_peptide=True))
+            labels.append(dict(rt=p.rt_min,y=y,label=label,color=c,show_peptide=bool(p.main_ms_label or (mode=='All identified peptides' and p.all_peptide_labels))))
     fig.update_layout(title=f'{trace.sample_name} · {trace.wavelength_nm or "?"} nm',xaxis_title='Retention time (min)',yaxis_title='Absorbance (mAU)',height=560,margin={'t':100},hovermode='closest')
     return add_peak_labels(fig,labels,x_range or data_range(d.time_min),y_range)
 
@@ -47,20 +47,27 @@ def chromatogram_bytes(trace, peaks, mode='Main peptide', ext='png', *, x_range=
         c=COLORS['Excluded UV peak' if not p.included else p.association_status]; y=float(np.interp(p.rt_min,d.time_min,d.signal_mau))
         if p.uv_window_valid: ax.axvspan(p.rt_start_min,p.rt_stop_min,color=c,alpha=.12,lw=0)
         ax.plot(p.rt_min,y,'.',color=c,ms=4)
-        if mode!='No labels': labels.append(dict(rt=p.rt_min,y=y,label=label,show_peptide=True))
+        if mode!='No labels': labels.append(dict(rt=p.rt_min,y=y,label=label,show_peptide=bool(p.main_ms_label or (mode=='All identified peptides' and p.all_peptide_labels))))
     xr=axis_range(*(x_range or data_range(d.time_min)))
     yr=axis_range(*y_range) if y_range is not None else None
     labels=list(visible_peaks(labels,xr,yr))
+    # Match the layout calculation to the actual static axes size (CSS pixels).
+    fig.subplots_adjust(left=.085,right=.97,bottom=.12,top=.90)
+    width=14*96*(.97-.085); height=6*96*(.90-.12)
+    signal=[(d.time_min,d.signal_mau)]
     if yr is None:
-        yr, panel_height, positions=fit_auto_labels(d.loc[d.time_min.between(*xr),'signal_mau'],labels,xr,1200,440)
-        fig.set_size_inches(14,6+(panel_height-440)/96)
+        yr, _, positions=fit_auto_labels(d.loc[d.time_min.between(*xr),'signal_mau'],labels,xr,width,height,signal=signal)
     else:
-        positions=label_positions(labels,xr,yr,1200,440)
+        positions=label_positions(labels,xr,yr,width,height,signal=signal)
     ax.set(title=f'{trace.sample_name} · UV–MS peptide associations',xlabel='Retention time (min)',ylabel='Absorbance (mAU)',xlim=xr,ylim=yr)
-    for p,lines,y,shift in positions:
-        ax.annotate('\n'.join(lines),(p['rt'],y),xytext=(0,shift*.75),textcoords='offset points',rotation=90,
-                    ha='center',va='bottom',fontsize=8,color='#202020',clip_on=True)
-    fig.tight_layout()
+    for q in positions:
+        if q.leader:
+            ax.plot([q.peak['rt'],q.x],[q.peak['y'],q.y],color='#777777',lw=.6,zorder=3)
+        ax.annotate('\n'.join(q.lines),(q.x,q.y),rotation=90,
+                    ha='center',va='bottom',fontsize=FONT_SIZE*.75,color='#202020',clip_on=True)
+    compact=sum(q.compact for q in positions); omitted=len({(p['rt'],p['y'],tuple(peak_text(p))) for p in labels})-len(positions)
+    if compact or omitted:
+        fig.text(.085,.025,f'Label layout: {compact} RT-only, {omitted} omitted; see peak table for full IDs.',fontsize=8)
     b=io.BytesIO(); fig.savefig(b,format=ext,dpi=200,bbox_inches='tight'); plt.close(fig); return b.getvalue()
 
 

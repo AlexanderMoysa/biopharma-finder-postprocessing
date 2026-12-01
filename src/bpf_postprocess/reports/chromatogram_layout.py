@@ -1,6 +1,9 @@
 """White chromatograms with RT labels anchored to actual UV peak heights."""
 from __future__ import annotations
 import math
+import textwrap
+from dataclasses import dataclass
+from functools import lru_cache
 from html import escape
 import numpy as np
 
@@ -38,92 +41,169 @@ PEAK_LABEL_OFFSET_MAU = 10.0
 
 def peak_text(p):
     """One vertical label: RT nearest the apex, optional complete peptide ID."""
-    import textwrap
     text=f"{p['rt']:.3f}"
     if p.get('show_peptide') and p.get('label'):
         text+='  ·  '+str(p['label'])
     return textwrap.wrap(text,width=42,break_long_words=True,break_on_hyphens=False) or [text]
 
 
-def label_positions(peaks, xr, yr, width, height):
-    """Keep every label centered on its own UV RT; pack only vertically.
+# Screen-space search limits. No unbounded stacking or repeated Y expansion.
+MAX_X_SHIFT = 48
+MAX_Y_SHIFT = 24
+FONT_SIZE = 10
+GAP = 3
 
-    Return (peak, lines, base_y, upward pixel offset). The estimated boxes
-    are layout hints, not analytical coordinates. Never move a label in X.
+
+@dataclass(frozen=True)
+class Placement:
+    peak: dict
+    lines: tuple
+    x: float
+    y: float
+    dx: float
+    dy: float
+    box: tuple
+    leader: tuple | None
+    compact: bool
+
+
+@lru_cache(maxsize=4096)
+def text_size(lines):
+    """Estimate rotated text bounds using font metrics, with safety padding.
+
+    Plotly uses the browser font; Matplotlib metrics are a conservative proxy,
+    not a live browser measurement. Coordinates are CSS pixels at design size.
     """
-    seen=set(); candidates=[]
+    from matplotlib.font_manager import FontProperties
+    from matplotlib.textpath import TextToPath
+    prop = FontProperties(family='DejaVu Sans', size=FONT_SIZE)
+    width = max(TextToPath().get_text_width_height_descent(t, prop, False)[0] for t in lines)
+    return 13*len(lines)+4, width*1.10+5
+
+
+def _overlap(a, b):
+    return a[0]<b[2]+GAP and a[2]+GAP>b[0] and a[1]<b[3]+GAP and a[3]+GAP>b[1]
+
+
+def segments_intersect(a, b):
+    """Closed segments, including collinear touches and overlapping lines."""
+    def cross(p,q,r):
+        return (q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0])
+    def on(p,q,r):
+        return min(p[0],q[0])-1e-8<=r[0]<=max(p[0],q[0])+1e-8 and min(p[1],q[1])-1e-8<=r[1]<=max(p[1],q[1])+1e-8
+    p,q=a; r,t=b
+    c,d,e,f=cross(p,q,r),cross(p,q,t),cross(r,t,p),cross(r,t,q)
+    if c*d<0 and e*f<0: return True
+    return any(abs(v)<1e-8 and on(x,y,z) for v,x,y,z in [(c,p,q,r),(d,p,q,t),(e,r,t,p),(f,r,t,q)])
+
+
+def _segment_box(segment, box):
+    l,b,r,t=box; pts=((l,b),(r,b),(r,t),(l,t))
+    return any(l<=x<=r and b<=y<=t for x,y in segment) or any(segments_intersect(segment,(p,q)) for p,q in zip(pts,pts[1:]+pts[:1]))
+
+
+# Repel only as far as necessary, with attraction to the original position:
+# a finite nearest-candidate search rather than a force simulation.
+_CANDIDATES=sorted(((dx,dy) for dx in range(-MAX_X_SHIFT,MAX_X_SHIFT+1,4)
+                    for dy in range(0,MAX_Y_SHIFT+1,4)),
+                   key=lambda a:(a[0]**2+a[1]**2,abs(a[0]),a[1],a[0]))
+
+
+def label_positions(peaks, xr, yr, width, height, *, signal=()):
+    """Greedy priority by descending UV apex intensity; short, clear leaders.
+
+    Search the nearest available local position. Reject overlaps, intersections
+    of leader lines, and lines through other label boxes. Use RT-only fallback
+    and omit labels only when no safe space exists. All source peaks remain.
+    """
+    sx=width/(xr[1]-xr[0]); sy=height/(yr[1]-yr[0])
+    def px(x): return (x-xr[0])*sx
+    def py(y): return (y-yr[0])*sy
+    unique={}
     for p in peaks:
-        rt,y=p['rt'],p['y']; lines=peak_text(p)
-        signature=(rt,y,tuple(lines))
-        if signature in seen: continue
-        seen.add(signature)
-        label_y=y+PEAK_LABEL_OFFSET_MAU
-        px=(rt-xr[0])/(xr[1]-xr[0])*width
-        py=(label_y-yr[0])/(yr[1]-yr[0])*height
-        half=7*len(lines)+3; length=max(len(line) for line in lines)*6.0+10
-        candidates.append((p,lines,label_y,px,py,half,length))
-    boxes=[]; placed={}
-    # Lower apex first avoids pushing short low peaks over tall adjacent ones
-    # unnecessarily. Preserve RT order in the returned annotations.
-    for i in sorted(range(len(candidates)),key=lambda i:(candidates[i][4],candidates[i][0]['rt'])):
-        p,lines,label_y,px,py,half,length=candidates[i]
-        left,right=px-half,px+half
-        bottom=py
-        for l,b,r,t in sorted(boxes,key=lambda box:box[1]):
-            if left<r and right>l and bottom<t+4 and bottom+length+4>b:
-                bottom=t+4
-        boxes.append((left,bottom,right,bottom+length))
-        placed[i]=(p,lines,label_y,bottom-py)
-    return [placed[i] for i in range(len(candidates))]
+        lines=tuple(peak_text(p))
+        unique.setdefault((p['rt'],p['y'],lines),p)
+    points=[(px(p['rt']),py(p['y'])) for p in unique.values()]
+    # Sorted UV signal segments for local trace clearance. Check linearly
+    # interpolated edges as well as interior vertices; ignore nonfinite gaps.
+    traces=[]
+    for x,y in signal:
+        x,y=np.asarray(x,float),np.asarray(y,float)
+        ok=np.isfinite(x)&np.isfinite(y)
+        x,y=x[ok],y[ok]
+        if len(x):
+            order=np.argsort(x,kind='stable'); x,y=x[order],y[order]
+            traces.append(((x-xr[0])*sx,(y-yr[0])*sy))
+    def clear_trace(box):
+        l,b,r,t=box
+        for x,y in traces:
+            if r<x[0] or l>x[-1]: continue
+            lo,hi=np.searchsorted(x,[l,r]); vals=y[lo:hi]
+            edge=np.interp([max(l,x[0]),min(r,x[-1])],x,y)
+            if max(float(np.max(edge)),float(np.max(vals)) if len(vals) else -math.inf)+1>b:
+                return False
+        return True
+    placed=[]
+    for p in sorted(unique.values(),key=lambda p:(-p['y'],p['rt'],tuple(peak_text(p)))):
+        apex=(px(p['rt']),py(p['y'])); base=py(p['y']+PEAK_LABEL_OFFSET_MAU)
+        full=tuple(peak_text(p)); rt=(f"{p['rt']:.3f}",)
+        wrapped=tuple(textwrap.wrap(" ".join(full),width=25,break_long_words=True,break_on_hyphens=False))
+        variants=tuple(dict.fromkeys((full,wrapped,rt))) if full!=rt else (rt,)
+        for lines in variants:
+            w,h=text_size(lines)
+            found=False
+            for dx,dy in _CANDIDATES:
+                center=apex[0]+dx; bottom=base+dy
+                box=(center-w/2,bottom,center+w/2,bottom+h)
+                if box[0]<0 or box[2]>width or box[1]<0 or box[3]>height: continue
+                if any(_overlap(box,q.box) for q in placed) or not clear_trace(box): continue
+                if any(q.leader and _segment_box(q.leader,box) for q in placed): continue
+                if any(box[0]<=x<=box[2] and box[1]<=y<=box[3] for x,y in points): continue
+                leader=(apex,(center,bottom)) if dx or dy else None
+                if leader:
+                    if any(_segment_box(leader,q.box) or (q.leader and segments_intersect(leader,q.leader)) for q in placed): continue
+                    # Never draw a leader through a different UV apex.
+                    if any(pt!=apex and segments_intersect(leader,(pt,pt)) for pt in points): continue
+                placed.append(Placement(p,lines,p['rt'] if dx==0 else xr[0]+center/sx,
+                                        p['y']+PEAK_LABEL_OFFSET_MAU if dy==0 else yr[0]+bottom/sy,
+                                        dx,dy,box,leader,lines==rt and full!=rt))
+                found=True; break
+            if found: break
+    return sorted(placed,key=lambda q:(q.peak['rt'],q.peak['y']))
 
 
 def label_extent(positions, yr, height):
-    """Estimated upper edge of packed labels, in plot pixels."""
-    return max(((y-yr[0])/(yr[1]-yr[0])*height+shift+
-                max(map(len,lines))*6.0+10
-                for _,lines,y,shift in positions),default=0.)
-
-
-def fit_auto_labels(values, labels, xr, width, height, native_auto_y=False):
-    """Reserve headroom in auto mode; grow the plot only for dense labels.
-
-    Cap growth to avoid turning the whole chromatogram into a label strip.
-    Extremely crowded views still require a narrower RT range.
-    """
-    values=list(values)
-    original_height=height
-    max_height=max(original_height, min(1600,original_height*2))
-    for attempt in range(8):
-        yr=auto_uv_range(values,labels,height,native_auto_y)
-        positions=label_positions(labels,xr,yr,width,height)
-        extent=label_extent(positions,yr,height)
-        # Extra room for stacked labels; retain the data scale if already fit.
-        for _ in range(6):
-            if extent<=height-4: break
-            yr=(yr[0],yr[0]+(yr[1]-yr[0])*1.15)
-            positions=label_positions(labels,xr,yr,width,height)
-            extent=label_extent(positions,yr,height)
-        if extent<=height-4 or height>=max_height or attempt==7: break
-        height=min(max_height,height+max(40,math.ceil(extent-height+12)))
-    return yr,height,positions
+    return max((q.box[3] for q in positions),default=0.)
 
 
 def auto_uv_range(values, labels, panel_height, native_auto_y=False):
     lo,hi=data_range(values)
     if native_auto_y: lo=min(0.,lo); hi=max(0.,hi)
-    span=hi-lo
-    low=lo-.04*span
-    top=hi+.06*span
-    for p in labels:
-        # Rotated text length is approximately 6 px per character (10 px font).
-        length=max(map(len,peak_text(p)))*6.0+14
-        fraction=min(.78,length/max(1,panel_height))
-        top=max(top,low+(p['y']+PEAK_LABEL_OFFSET_MAU-low)/(1-fraction))
+    span=hi-lo; low=lo-.04*span; top=hi+.08*span
+    # Reserve enough room for at least an RT label at the highest apex,
+    # even for low-intensity traces where 10 mAU exceeds the signal span.
+    if labels:
+        max_base=max(p['y']+PEAK_LABEL_OFFSET_MAU for p in labels)
+        rt_length=max(text_size((f"{p['rt']:.3f}",))[1] for p in labels)
+        rt_frac=min(.4,(rt_length+6)/max(1,panel_height))
+        rt_top=low+(max_base-low)/(1-rt_frac)
+        cap=max(hi+.65*span,rt_top)
+        for p in labels:
+            length=text_size(tuple(peak_text(p)))[1]
+            frac=min(.40,(length+6)/max(1,panel_height))
+            base=p['y']+PEAK_LABEL_OFFSET_MAU
+            top=max(top,min(low+(base-low)/(1-frac),cap))
+        top=max(top,rt_top)
     return low,top
 
 
+def fit_auto_labels(values, labels, xr, width, height, native_auto_y=False, *, signal=()):
+    yr=auto_uv_range(values,labels,height,native_auto_y)
+    return yr,height,label_positions(labels,xr,yr,width,height,signal=signal)
+
+
 def add_peak_labels(fig, peaks, x_range, y_range=None, *, body_height=None, native_auto_x=False, native_auto_y=False):
-    """Vertical RT and peptide IDs at measured UV apex + 10 mAU, arrowless."""
+    """Peak-priority local placement with leaders only for shifted labels."""
     import plotly.graph_objects as go
     out=go.Figure(fig); xr=axis_range(*x_range)
     yr=axis_range(*y_range) if y_range is not None else None
@@ -135,23 +215,35 @@ def add_peak_labels(fig, peaks, x_range, y_range=None, *, body_height=None, nati
         out.update_layout(margin=dict(l=65,r=75 if 'yaxis2' in out.layout else 30,t=48,b=65))
     out.update_xaxes(range=list(xr),autorange=False,gridcolor='#e5e5e5',tickfont=dict(color='#202020'),title_font=dict(color='#202020'))
     out.update_yaxes(gridcolor='#e5e5e5',tickfont=dict(color='#202020'),title_font=dict(color='#202020'))
-    values=[]
+    values=[]; signal=[]
     for tr in out.data:
         if getattr(tr,'yaxis',None) not in (None,'y','y1') or tr.x is None or tr.y is None: continue
         x=np.asarray(tr.x,dtype=float); y=np.asarray(tr.y,dtype=float)
         values.extend(y[(x>=xr[0])&(x<=xr[1])&np.isfinite(y)])
+        if "lines" in (getattr(tr,"mode",None) or "lines"): signal.append((x,y))
     width=max(300,(out.layout.width or 900)-150)
     panel_height=max(180,height-(out.layout.margin.t or 80)-(out.layout.margin.b or 80))
     if yr is None:
-        yr,fitted_height,positions=fit_auto_labels(values,labels,xr,width,panel_height,native_auto_y)
+        yr,fitted_height,positions=fit_auto_labels(values,labels,xr,width,panel_height,native_auto_y,signal=signal)
         out.update_layout(height=height+fitted_height-panel_height)
     else:
-        positions=label_positions(labels,xr,yr,width,panel_height)
+        positions=label_positions(labels,xr,yr,width,panel_height,signal=signal)
     out.update_layout(yaxis=dict(range=list(yr),autorange=False))
-    for p,lines,label_y,shift in positions:
-        out.add_annotation(x=p['rt'],y=label_y,xref='x',yref='y',text='<br>'.join(escape(line) for line in lines),
-                           showarrow=False,xshift=0,yshift=shift,xanchor='center',yanchor='bottom',
-                           textangle=-90,font=dict(size=10,color='#202020'),align='left',borderpad=0)
+    for q in positions:
+        p=q.peak
+        # All endpoints are data coordinates, not pixel offsets. This preserves
+        # leader geometry when the figure is zoomed or resized.
+        if q.leader:
+            out.add_shape(type='line',xref='x',yref='y',x0=p['rt'],y0=p['y'],x1=q.x,y1=q.y,
+                          line=dict(color='#777777',width=.8),layer='above')
+        out.add_annotation(x=q.x,y=q.y,xref='x',yref='y',text='<br>'.join(escape(line) for line in q.lines),
+                           showarrow=False,xshift=0,yshift=0,xanchor='center',yanchor='bottom',
+                           textangle=-90,font=dict(size=FONT_SIZE,color='#202020',family='DejaVu Sans, Arial, sans-serif'),align='left',borderpad=0,
+                           hovertext='<br>'.join(escape(line) for line in peak_text(p)))
+    meta=dict(out.layout.meta) if isinstance(out.layout.meta,dict) else {}
+    meta['peak_labels']={'visible':len(positions),'compact':sum(q.compact for q in positions),
+                         'omitted':len({(p['rt'],p['y'],tuple(peak_text(p))) for p in labels})-len(positions)}
+    out.update_layout(meta=meta)
     # Align zero of the MS scale to UV zero, when both are visible. No data are
     # clipped or moved; only the secondary axis display changes.
     if 'yaxis2' in out.layout and yr[0]<=0<yr[1]:

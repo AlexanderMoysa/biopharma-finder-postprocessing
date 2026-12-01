@@ -48,5 +48,6 @@ def test_vertical_peptide_and_rt_without_duplicate_key():
     assert all(t.type!='table' for t in fig.data)
     assert any('1:G1-E4' in a.text for a in fig.layout.annotations)
     assert all(not a.showarrow and a.yanchor=='bottom' and a.textangle==-90 for a in fig.layout.annotations)
-    assert [a.y for a in fig.layout.annotations]==[110,210,60]
+    assert all(a.y>=base for a,base in zip(fig.layout.annotations,[110,210,60]))
+    assert fig.layout.annotations[1].x==6 and fig.layout.annotations[1].y==210
     assert list(fig.data[0].y)==trace.data.signal_mau.tolist()
