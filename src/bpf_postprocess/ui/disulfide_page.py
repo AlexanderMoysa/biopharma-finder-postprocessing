@@ -39,6 +39,17 @@ def _compatible(reference, other):
     return all(cmap.get(c.number)==c.sequence for c in reference)
 
 
+def _choose_cysteines(a, b, state, free, fp, name):
+    """The second dropdown contains only unpaired sites other than the first."""
+    k1='ss_cys1_'+fp; k2='ss_cys2_'+fp
+    widget_options(state,k1,free)
+    first=a.selectbox('Cysteine 1',free,format_func=name,key=k1)
+    second_options=[site for site in free if site!=first]
+    widget_options(state,k2,second_options)
+    second=b.selectbox('Cysteine 2',second_options,format_func=name,key=k2)
+    return first,second
+
+
 def _table(frame,name):
     if frame.empty:st.caption('No records.');return
     show_table(frame,table_id='ss_'+name,hide_index=True,width='stretch',height=min(440,50+35*len(frame)))
@@ -98,10 +109,8 @@ def disulfide_page(dataset):
         st.plotly_chart(cached(cysteine_map, chains,bonds),width='stretch',theme=None,key='ss_cysteine_'+fp)
         used={tuple(x) for b in bonds for x in b}; free=[s for s in sites if s not in used]
         if not confirmed and len(free)>=2:
-            a,b=st.columns(2); k1='ss_cys1_'+fp; k2='ss_cys2_'+fp
-            widget_options(st.session_state,k1,free);widget_options(st.session_state,k2,free)
-            first=a.selectbox('Cysteine 1',free,format_func=name,key=k1)
-            second=b.selectbox('Cysteine 2',free,index=1,format_func=name,key=k2)
+            a,b=st.columns(2)
+            first,second=_choose_cysteines(a,b,st.session_state,free,fp,name)
             if st.button('Add SS bond',disabled=first==second,key='ss_add_'+fp):
                 bonds.append(bond_key(first,second));st.session_state.pop('ss_analysis_signature',None);st.rerun()
         st.caption(f'{len(bonds)} expected bonds · {len(free)} unpaired cysteines')

@@ -49,7 +49,7 @@ from bpf_postprocess.reports.exports import (
 
 st.set_page_config(page_title="BioPharma Finder Post-processing", layout="wide", page_icon="🧪")
 st.title("BioPharma Finder · Peptide Mapping")
-st.caption("v0.4.24 · Local analysis · multiple experiments and RAW runs · experimental PMF reader")
+st.caption("v0.4.25 · Local analysis · multiple experiments and RAW runs · experimental PMF reader")
 st.markdown(section_css(), unsafe_allow_html=True)
 st.markdown(mapping_button_css(), unsafe_allow_html=True)
 

@@ -1,3 +1,7 @@
+# v0.4.25 — dependent cysteine selectors
+
+- Cysteine 2 excludes the currently selected Cysteine 1, in addition to sites already paired. Invalid saved selections are cleared before rendering; valid selections are retained. Removing a bond makes both sites available again. No changes to analysis, performance or project format.
+
 # v0.4.24 — performance and SS editing
 
 - Isolate the full-page UV and SS workspaces from the main analysis; only the selected main analysis section executes. Main sections now use a radio selector instead of eager Streamlit tabs.
