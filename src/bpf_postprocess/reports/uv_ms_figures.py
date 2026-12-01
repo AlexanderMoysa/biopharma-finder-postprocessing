@@ -5,7 +5,7 @@ import numpy as np
 import plotly.graph_objects as go
 from . import exports  # selects Agg backend
 from matplotlib import pyplot as plt
-from .chromatogram_layout import data_range, axis_range, add_peak_labels, visible_peaks, auto_uv_range, label_positions
+from .chromatogram_layout import data_range, axis_range, add_peak_labels, visible_peaks, fit_auto_labels, label_positions
 
 from bpf_postprocess.processing.ms_association import INCLUDED, EXCLUDED, UNASSIGNED, AMBIGUOUS, MISSING, MIXED
 
@@ -51,10 +51,14 @@ def chromatogram_bytes(trace, peaks, mode='Main peptide', ext='png', *, x_range=
     xr=axis_range(*(x_range or data_range(d.time_min)))
     yr=axis_range(*y_range) if y_range is not None else None
     labels=list(visible_peaks(labels,xr,yr))
-    if yr is None: yr=auto_uv_range(d.loc[d.time_min.between(*xr),'signal_mau'],labels,440)
+    if yr is None:
+        yr, panel_height, positions=fit_auto_labels(d.loc[d.time_min.between(*xr),'signal_mau'],labels,xr,1200,440)
+        fig.set_size_inches(14,6+(panel_height-440)/96)
+    else:
+        positions=label_positions(labels,xr,yr,1200,440)
     ax.set(title=f'{trace.sample_name} · UV–MS peptide associations',xlabel='Retention time (min)',ylabel='Absorbance (mAU)',xlim=xr,ylim=yr)
-    for p,lines,y,shift in label_positions(labels,xr,yr,1200,440):
-        ax.annotate('\n'.join(lines),(p['rt'],y),xytext=(shift*.75,0),textcoords='offset points',rotation=90,
+    for p,lines,y,shift in positions:
+        ax.annotate('\n'.join(lines),(p['rt'],y),xytext=(0,shift*.75),textcoords='offset points',rotation=90,
                     ha='center',va='bottom',fontsize=8,color='#202020',clip_on=True)
     fig.tight_layout()
     b=io.BytesIO(); fig.savefig(b,format=ext,dpi=200,bbox_inches='tight'); plt.close(fig); return b.getvalue()

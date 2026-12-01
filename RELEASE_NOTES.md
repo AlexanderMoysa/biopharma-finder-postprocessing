@@ -1,3 +1,8 @@
+# v0.4.19 — exact horizontal peak label alignment
+
+- All RT and peptide annotations are centered at the integrated UV RT, with zero horizontal offset. Base height remains measured UV signal + 10 mAU; only upward offsets are allowed to avoid label collisions. Automatic intensity mode reserves additional space when needed; exact manual axis ranges are preserved. Very dense labels may still require RT zoom or additional manual intensity headroom.
+- Applies to UV preview, RT alignment and UV–MS mapped figures including PNG/SVG/PDF/HTML exports. No changes to mapping calculations, MS group coordinates or project persistence.
+
 # v0.4.18 — portable projects and vertical peak labels
 
 - Save and reopen a data-only `.bpfproject` ZIP containing original imported BF CSV, UV integration spreadsheets and raw UV text traces. Native BF inputs are compacted to their exact PMF and ExperimentSummary JSON, retaining the `.resultsbpf` name and Experiment.zip wrapper; no embedded MS RAW files are copied. Source paths and original BF RAW path references are recorded. The archive is for this application, not a full native Thermo backup.

@@ -46,12 +46,12 @@ def peak_text(p):
 
 
 def label_positions(peaks, xr, yr, width, height):
-    """Conservative packing of vertical labels above apex+10 mAU.
+    """Keep every label centered on its own UV RT; pack only vertically.
 
-    Use a modest horizontal offset only when text boxes would collide. The
-    data coordinate of each annotation remains the integrated peak RT.
+    Return (peak, lines, base_y, upward pixel offset). The estimated boxes
+    are layout hints, not analytical coordinates. Never move a label in X.
     """
-    boxes=[]; seen=set(); result=[]
+    seen=set(); candidates=[]
     for p in peaks:
         rt,y=p['rt'],p['y']; lines=peak_text(p)
         signature=(rt,y,tuple(lines))
@@ -61,16 +61,51 @@ def label_positions(peaks, xr, yr, width, height):
         px=(rt-xr[0])/(xr[1]-xr[0])*width
         py=(label_y-yr[0])/(yr[1]-yr[0])*height
         half=7*len(lines)+3; length=max(len(line) for line in lines)*6.0+10
-        for shift in [0,*[v for k in range(1,13) for v in (k*8,-k*8)]]:
-            x=px+shift
-            trial=(x-half,py,x+half,py+length)
-            if trial[0]<0 or trial[2]>width: continue
-            if not any(trial[0]<b[2] and trial[2]>b[0] and trial[1]<b[3] and trial[3]>b[1] for b in boxes): break
-        else:
-            shift=0; trial=(px-half,py,px+half,py+length)
-        boxes.append(trial)
-        result.append((p,lines,label_y,shift))
-    return result
+        candidates.append((p,lines,label_y,px,py,half,length))
+    boxes=[]; placed={}
+    # Lower apex first avoids pushing short low peaks over tall adjacent ones
+    # unnecessarily. Preserve RT order in the returned annotations.
+    for i in sorted(range(len(candidates)),key=lambda i:(candidates[i][4],candidates[i][0]['rt'])):
+        p,lines,label_y,px,py,half,length=candidates[i]
+        left,right=px-half,px+half
+        bottom=py
+        for l,b,r,t in sorted(boxes,key=lambda box:box[1]):
+            if left<r and right>l and bottom<t+4 and bottom+length+4>b:
+                bottom=t+4
+        boxes.append((left,bottom,right,bottom+length))
+        placed[i]=(p,lines,label_y,bottom-py)
+    return [placed[i] for i in range(len(candidates))]
+
+
+def label_extent(positions, yr, height):
+    """Estimated upper edge of packed labels, in plot pixels."""
+    return max(((y-yr[0])/(yr[1]-yr[0])*height+shift+
+                max(map(len,lines))*6.0+10
+                for _,lines,y,shift in positions),default=0.)
+
+
+def fit_auto_labels(values, labels, xr, width, height, native_auto_y=False):
+    """Reserve headroom in auto mode; grow the plot only for dense labels.
+
+    Cap growth to avoid turning the whole chromatogram into a label strip.
+    Extremely crowded views still require a narrower RT range.
+    """
+    values=list(values)
+    original_height=height
+    max_height=max(original_height, min(1600,original_height*2))
+    for attempt in range(8):
+        yr=auto_uv_range(values,labels,height,native_auto_y)
+        positions=label_positions(labels,xr,yr,width,height)
+        extent=label_extent(positions,yr,height)
+        # Extra room for stacked labels; retain the data scale if already fit.
+        for _ in range(6):
+            if extent<=height-4: break
+            yr=(yr[0],yr[0]+(yr[1]-yr[0])*1.15)
+            positions=label_positions(labels,xr,yr,width,height)
+            extent=label_extent(positions,yr,height)
+        if extent<=height-4 or height>=max_height or attempt==7: break
+        height=min(max_height,height+max(40,math.ceil(extent-height+12)))
+    return yr,height,positions
 
 
 def auto_uv_range(values, labels, panel_height, native_auto_y=False):
@@ -107,11 +142,15 @@ def add_peak_labels(fig, peaks, x_range, y_range=None, *, body_height=None, nati
         values.extend(y[(x>=xr[0])&(x<=xr[1])&np.isfinite(y)])
     width=max(300,(out.layout.width or 900)-150)
     panel_height=max(180,height-(out.layout.margin.t or 80)-(out.layout.margin.b or 80))
-    if yr is None: yr=auto_uv_range(values,labels,panel_height,native_auto_y)
+    if yr is None:
+        yr,fitted_height,positions=fit_auto_labels(values,labels,xr,width,panel_height,native_auto_y)
+        out.update_layout(height=height+fitted_height-panel_height)
+    else:
+        positions=label_positions(labels,xr,yr,width,panel_height)
     out.update_layout(yaxis=dict(range=list(yr),autorange=False))
-    for p,lines,label_y,shift in label_positions(labels,xr,yr,width,panel_height):
+    for p,lines,label_y,shift in positions:
         out.add_annotation(x=p['rt'],y=label_y,xref='x',yref='y',text='<br>'.join(escape(line) for line in lines),
-                           showarrow=False,xshift=shift,xanchor='center',yanchor='bottom',
+                           showarrow=False,xshift=0,yshift=shift,xanchor='center',yanchor='bottom',
                            textangle=-90,font=dict(size=10,color='#202020'),align='left',borderpad=0)
     # Align zero of the MS scale to UV zero, when both are visible. No data are
     # clipped or moved; only the secondary axis display changes.
