@@ -78,6 +78,7 @@ def read_resultsbpf(source: str | Path, name: str | None = None) -> tuple[pd.Dat
         "enzyme": digest.get("EnzymeName", ""),
         "digest_specificity_cterm": digest.get("SpecificityCTerm", ""),
         "digest_specificity_nterm": digest.get("SpecificityNTerm", ""),
+        "digest_simple_cterm": bool(digest.get("SpecificityCTerm") and not any(digest.get(k) for k in ("SpecificityNTerm", "CleaveBeforeAminoAcid", "NoCleaveSites"))),
         "protein_chains": [
             {"name": x.get("ProteinChainName"), "sequence": x.get("ProteinChainSequence")}
             for x in (((info.get("Method") or {}).get("ProteinDigestParameters") or {}).get("ListOfProteinAliasInfo") or [])

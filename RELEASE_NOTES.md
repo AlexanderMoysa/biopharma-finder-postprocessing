@@ -1,3 +1,13 @@
+# v0.4.26 — missed cleavage and extended peptide mapping analysis
+
+- Automatic UV and MS missed-cleavage statistics in Merging UV and MS data, immediately after association charts. Classify UV once using existing Main peptide and configurable minimum dominance (50% default). Separate unclassified, mixed, invalid and excluded observations. Retain all included valid UV areas in denominator.
+- MS count is distinct exact BF annotation/sequence/modification/site plus adjacent RT clusters (default existing association gap); aggregate charge-state component areas. Include assigned and unassigned selected positive-area IDs, exclude explicit analytical artifact markers from quantitative pool. Unknown counts and conflicting MC retained; no imputed zero or true molar claim. Report classification coverage and component audit.
+- New Missed cleavage annotation mode on the original adaptive UV chromatogram; existing annotation modes unchanged. Statistics and diagnostic tables collapsed by default and rendered on demand, with display-column persistence.
+- Per-run UV/MS MC distribution, deltas vs reference, sample means and equal-weight group summaries, available under statistical comparison. Multi-run PTM heatmap uses existing modified/unmodified backbone signal fractions.
+- Extended Analysis: digestion specificity flags, supported cleavage-site signal indices, peptide size, dominant composition, UV/MS signal comparison, confirmed RT residuals, mass error provenance, confidence, charge and BF feature map, existing sequence coverage and PTM fraction calculations. Compute only selected section. CSV/XLSX and plot PNG/SVG/HTML downloads prepared on request. No new dependencies.
+- Project schema unchanged; new thresholds, annotation mode, expanded table states and analysis choices persist. Retain v0.4.24 caching, optional SS workers and v0.4.25 cysteine selector fix.
+- Full browser Streamlit validation requires local installation; missing/unsupported digestion metadata prevents site index inference. MC MS Area is not true molar abundance. See docs/MISSED_CLEAVAGE.md.
+
 # v0.4.25 — dependent cysteine selectors
 
 - Cysteine 2 excludes the currently selected Cysteine 1, in addition to sites already paired. Invalid saved selections are cleared before rendering; valid selections are retained. Removing a bond makes both sites available again. No changes to analysis, performance or project format.

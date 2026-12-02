@@ -9,6 +9,7 @@ import pandas as pd
 from bpf_postprocess.processing.uv_comparison import MATCHED, REF_ONLY, TARGET_ONLY, match_uv_ordered
 from bpf_postprocess.reports.exports import csv_bytes,excel_bytes
 from bpf_postprocess.ui.table_columns import show_table
+from bpf_postprocess.ui.cleavage_panel import details
 
 
 def manual_controls(reference, targets, scope, tol, ambiguity, rerun_scope, target_keys=None):
@@ -95,14 +96,15 @@ def statistics_panel(long,summary,ms_stats,sample_stats,group_stats,scope):
         st.plotly_chart(fig,width='stretch',key='uv_cmp_correlation_plot_'+scope);_chart_downloads(fig,d,'correlation',scope)
     if not ms_stats.empty:
         st.markdown('**MS identification consistency · matched UV peaks**')
-        m=ms_stats.loc[ms_stats.target_run.eq(choice)];show_table(m,table_id='uv_cmp_ms_stats',hide_index=True,width='stretch')
+        m=ms_stats.loc[ms_stats.target_run.eq(choice)]
         a,b=st.columns(2)
         for col,field,title in [(a,'peak_count','By matched peak count'),(b,'reference_uv_area_pct','By matched reference UV Area')]:
             if m[field].sum()>0:col.plotly_chart(go.Figure(go.Pie(labels=m.ms_comparison_status,values=m[field],hole=.6)).update_layout(title=title),width='stretch',key='uv_cmp_ms_pie_'+field+scope)
+        details(m,'MS identification consistency · detailed table','uv_cmp_ms_stats')
         _download(ms_stats,'MS_Consistency_Statistics','uv_cmp_ms_stats_csv_'+scope)
     st.markdown('**Replicates and sample groups**')
     st.caption('Sample ID identifies an experimental unit (use the same ID for technical injections); group summaries give equal weight to sample means. A Sample ID is not automatically a batch. SD/RSD undefined at n=1. Missing peaks excluded from means, n reported.')
-    show_table(sample_stats,table_id='uv_cmp_sample_stats',hide_index=True,width='stretch');show_table(group_stats,table_id='uv_cmp_group_stats',hide_index=True,width='stretch')
+    details(sample_stats,'Sample replicates · detailed table','uv_cmp_sample_stats');details(group_stats,'Sample groups · detailed table','uv_cmp_group_stats')
     lazy_download(st, 'Download statistical workbook',lambda: cached(excel_bytes, {'UV_Profile_Statistics':summary,'MS_Consistency_Statistics':ms_stats,'Sample_Replicates':sample_stats,'Group_Sample_Means':group_stats}),'uv_comparison_statistics.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key='uv_cmp_stats_xlsx_'+scope)
 
 

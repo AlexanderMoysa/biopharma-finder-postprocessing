@@ -12,10 +12,29 @@ from bpf_postprocess.processing.ms_association import INCLUDED, EXCLUDED, UNASSI
 COLORS={'Identified association':'#269678','Minor identified association':'#8c72bc','Only selected unidentified MS':'#d99b48','No selected MS signal':'#a0a5ae','Invalid UV window':'#a94442','Excluded UV peak':'#777777', INCLUDED:'#269678', EXCLUDED:'#d99b48', UNASSIGNED:'#a0a5ae', AMBIGUOUS:'#a94442', MISSING:'#667589', MIXED:'#8c72bc'}
 
 
+def category_color(category):
+    if category in COLORS:return COLORS[category]
+    if category=='Not flagged nonspecific':return '#269678'
+    if category=='BF flagged nonspecific':return '#d97706'
+    if category=='0 MC':return '#269678'
+    if category=='1 MC':return '#eab308'
+    if category=='2 MC':return '#ea580c'
+    if str(category).endswith(' MC') and str(category).split()[0].isdigit():return '#b91c1c'
+    if category=='Mixed / uncertain':return '#8c72bc'
+    return '#a0a5ae'
+
+
+def peak_color(p,mode):
+    if not p.included:return COLORS['Excluded UV peak']
+    return category_color(getattr(p,'mc_category','Unknown MC')) if mode=='Missed cleavage' else COLORS[p.association_status]
+
+
 def label_rows(peaks, mode='Main peptide'):
     from bpf_postprocess.processing.uv_ms_mapping import short_label
     for p in peaks.itertuples(index=False):
-        if mode=='All identified peptides':
+        if mode=='Missed cleavage':
+            label=getattr(p,'mc_category','Unknown MC')
+        elif mode=='All identified peptides':
             label=p.all_peptide_labels
         else: label=p.main_ms_label
         yield p, f'{p.peak_no}: '+(label or 'No selected ID')+(' [excluded]' if not p.included else '')
@@ -27,12 +46,15 @@ def chromatogram_plot(trace, peaks, mode='Main peptide', *, x_range=None, y_rang
     labels=[]
     for i,(p,label) in enumerate(label_rows(peaks,mode)):
         y=float(np.interp(p.rt_min,d.time_min,d.signal_mau))
-        c=COLORS['Excluded UV peak' if not p.included else p.association_status]
+        c=peak_color(p,mode)
         if p.uv_window_valid: fig.add_vrect(x0=p.rt_start_min,x1=p.rt_stop_min,fillcolor=c,opacity=.10,line_width=0)
         fig.add_trace(go.Scatter(x=[p.rt_min],y=[y],mode='markers',marker={'color':c,'size':6},name=f'Peak {p.peak_no}',showlegend=False,
-             text=[f'{label}<br>All selected IDs: {p.all_identified_peptides}<br>Original UV area: {p.relative_area_pct:.3f}%'],hovertemplate='%{text}<br>RT %{x:.4f} min<extra></extra>'))
+             text=[f'{label}<br>Main peptide: {p.main_ms_label}<br>All selected IDs: {p.all_identified_peptides}<br>Original UV area: {p.relative_area_pct:.3f}%'],hovertemplate='%{text}<br>RT %{x:.4f} min<extra></extra>'))
         if mode!='No labels':
-            labels.append(dict(rt=p.rt_min,y=y,label=label,color=c,show_peptide=bool(p.main_ms_label or (mode=='All identified peptides' and p.all_peptide_labels))))
+            labels.append(dict(rt=p.rt_min,y=y,label=label,color=c,show_peptide=bool(mode=='Missed cleavage' or p.main_ms_label or (mode=='All identified peptides' and p.all_peptide_labels))))
+    if mode=='Missed cleavage':
+        for category in sorted(set(getattr(peaks,'mc_category',[]))):
+            fig.add_trace(go.Scatter(x=[None],y=[None],mode='markers',name=category,marker=dict(color=category_color(category),size=7)))
     fig.update_layout(title=f'{trace.sample_name} · {trace.wavelength_nm or "?"} nm',xaxis_title='Retention time (min)',yaxis_title='Absorbance (mAU)',height=560,margin={'t':100},hovermode='closest')
     return add_peak_labels(fig,labels,x_range or data_range(d.time_min),y_range)
 
@@ -44,10 +66,10 @@ def chromatogram_bytes(trace, peaks, mode='Main peptide', ext='png', *, x_range=
     d=trace.data; ax.plot(d.time_min,d.signal_mau,lw=.8,color='#28669b')
     labels=[]
     for p,label in label_rows(peaks,mode):
-        c=COLORS['Excluded UV peak' if not p.included else p.association_status]; y=float(np.interp(p.rt_min,d.time_min,d.signal_mau))
+        c=peak_color(p,mode); y=float(np.interp(p.rt_min,d.time_min,d.signal_mau))
         if p.uv_window_valid: ax.axvspan(p.rt_start_min,p.rt_stop_min,color=c,alpha=.12,lw=0)
         ax.plot(p.rt_min,y,'.',color=c,ms=4)
-        if mode!='No labels': labels.append(dict(rt=p.rt_min,y=y,label=label,show_peptide=bool(p.main_ms_label or (mode=='All identified peptides' and p.all_peptide_labels))))
+        if mode!='No labels': labels.append(dict(rt=p.rt_min,y=y,label=label,show_peptide=bool(mode=='Missed cleavage' or p.main_ms_label or (mode=='All identified peptides' and p.all_peptide_labels))))
     xr=axis_range(*(x_range or data_range(d.time_min)))
     yr=axis_range(*y_range) if y_range is not None else None
     labels=list(visible_peaks(labels,xr,yr))
@@ -65,6 +87,9 @@ def chromatogram_bytes(trace, peaks, mode='Main peptide', ext='png', *, x_range=
             ax.plot([q.peak['rt'],q.x],[q.peak['y'],q.y],color='#777777',lw=.6,zorder=3)
         ax.annotate('\n'.join(q.lines),(q.x,q.y),rotation=90,
                     ha='center',va='bottom',fontsize=FONT_SIZE*.75,family='DejaVu Sans',parse_math=False,color='#202020',clip_on=True)
+    if mode=='Missed cleavage' and len(peaks):
+        from matplotlib.patches import Patch
+        ax.legend(handles=[Patch(facecolor=category_color(c),label=c) for c in sorted(set(getattr(peaks,'mc_category',[])))],loc='upper right',fontsize=8)
     compact=sum(q.compact for q in positions); omitted=len({(p['rt'],p['y'],tuple(peak_text(p))) for p in labels})-len(positions)
     if compact or omitted:
         fig.text(.085,.025,f'Label layout: {compact} RT-only, {omitted} omitted; see peak table for full IDs.',fontsize=8)
@@ -73,7 +98,7 @@ def chromatogram_bytes(trace, peaks, mode='Main peptide', ext='png', *, x_range=
 
 def statistics_plot(stats, field, title):
     d=stats.loc[stats[field].notna()&stats[field].gt(0)]
-    fig=go.Figure(go.Pie(labels=d.category,values=d[field],hole=.62,sort=False,marker={'colors':[COLORS.get(x,'#999') for x in d.category]},textinfo='percent',hovertemplate='%{label}<br>%{value:.3g}<extra></extra>'))
+    fig=go.Figure(go.Pie(labels=d.category,values=d[field],hole=.62,sort=False,marker={'colors':[category_color(x) for x in d.category]},textinfo='percent',hovertemplate='%{label}<br>%{value:.3g}<extra></extra>'))
     fig.update_layout(title=title,height=310,legend={'orientation':'h'},margin={'l':12,'r':12,'t':50,'b':15}); return fig
 
 
@@ -83,7 +108,7 @@ def statistics_bytes(stats, ext='png', *, fields=('peak_count','included_uv_area
     for ax,field,title in zip(axs,fields,titles):
         d=stats.loc[stats[field].notna()&stats[field].gt(0)]
         if len(d):
-            ax.pie(d[field],labels=d.category,autopct='%1.1f%%',colors=[COLORS.get(x,'#999') for x in d.category],wedgeprops={'width':.37},textprops={'fontsize':8})
+            ax.pie(d[field],labels=d.category,autopct='%1.1f%%',colors=[category_color(x) for x in d.category],wedgeprops={'width':.37},textprops={'fontsize':8})
         else: ax.text(.5,.5,'No included data',ha='center',va='center',transform=ax.transAxes)
         ax.set_title(title,fontsize=11)
     fig.tight_layout(); b=io.BytesIO(); fig.savefig(b,format=ext,dpi=200,bbox_inches='tight'); plt.close(fig); return b.getvalue()
