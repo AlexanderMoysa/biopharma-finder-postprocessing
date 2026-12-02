@@ -19,7 +19,7 @@ from bpf_postprocess.ui.performance import cached, lazy_download, begin, plotly_
 from bpf_postprocess.model import make_runs
 from bpf_postprocess.project import compact_ms_source, reopen_sources
 from bpf_postprocess.ui.project_panel import (project_panel, local_paths, replace_sources,
-    remember_settings, widget_options)
+    remember_settings, restore_settings_for_run, widget_options)
 from bpf_postprocess.processing.filters import filter_components
 from bpf_postprocess.processing.id_types import displayed_id_types, id_type_summary, UNAVAILABLE_ID_TYPE
 from bpf_postprocess.processing.selection import component_keys, selected_rows, update_exclusions
@@ -51,7 +51,7 @@ from bpf_postprocess.reports.exports import (
 
 st.set_page_config(page_title="BioPharma Finder Post-processing", layout="wide", page_icon="🧪")
 st.title("BioPharma Finder · Peptide Mapping")
-st.caption("v0.4.28 · Local analysis · multiple experiments and RAW runs")
+st.caption("v0.4.29 · Local analysis · multiple experiments and RAW runs")
 st.markdown(section_css(), unsafe_allow_html=True)
 st.markdown(mapping_button_css(), unsafe_allow_html=True)
 
@@ -162,6 +162,8 @@ def unidentified_component_editor(source: pd.DataFrame) -> None:
         st.rerun()
 
 
+# Restore before any widget or workspace dispatch, including on Back to analysis.
+restore_settings_for_run(st.session_state)
 with st.container(key="section_project"):
     project_panel()
 begin()
@@ -287,14 +289,16 @@ with st.container(key="bpf_main_analysis"):
                     "replicate":st.column_config.TextColumn("Replicate (optional)")
                 }
             )
+            st.caption("Only applied RAW labels are used for analysis and filters. Click Apply RAW run labels before switching workspaces.")
             if st.button("Apply RAW run labels"):
                 st.session_state["run_labels"]=edited_labels.copy()
+                st.session_state.pop("_perf_uv_context",None)
                 st.rerun()
 
-        # Reflect uncommitted labels in the visible session for immediate preview;
-        # applied labels become persistent on button click.
+        # The editor is transient. Its unapplied draft must not change the
+        # filter option catalog or the analytical scope sent to another page.
         raw=dataset.data.drop(columns=["sample","sample_group","preparation","replicate"],errors="ignore").merge(
-            edited_labels, on=["experiment","raw_file"], how="left", validate="many_to_one"
+            st.session_state["run_labels"], on=["experiment","raw_file"], how="left", validate="many_to_one"
         )
         # Normalize older Streamlit sessions and PMF imports: missing ID Type does not
         # mean NoID. The original BF CSV supplies validated run-specific categories.
@@ -312,6 +316,11 @@ with st.container(key="bpf_main_analysis"):
             downloads(make_runs(raw),"run_overview")
 
     st.sidebar.header("Component filters")
+    if st.sidebar.button("Reset component filters", key="reset_component_filters",
+                         help="Restore all samples, RAW runs and ID types. Applied component and peptide exclusions are not changed."):
+        from bpf_postprocess.ui.project_panel import reset_component_filters
+        reset_component_filters(st.session_state)
+        st.rerun()
     samples=sorted(raw["sample"].dropna().astype(str).unique().tolist())
     widget_options(st.session_state,"filter_samples",samples,multiple=True,select_new_if_all=True)
     selected_samples=st.sidebar.multiselect("Samples",samples,default=samples,key="filter_samples")
@@ -391,6 +400,9 @@ with st.container(key="bpf_main_analysis"):
                 st.rerun()
 
         selected=selected_rows(filtered,excluded)
+        if filtered.empty and not dataset.data.empty:
+            st.warning(f"No components match the current filters. {len(dataset.data):,} imported component records are still available. "
+                       "Use Reset component filters in the sidebar to restore visibility without re-importing files.")
         st.caption(f"**Applied component selection:** {len(selected):,} of {len(filtered):,} visible rows. "
                    "You can also deselect whole peptide identifications within each analysis tab; "
                    "those exclusions are shared across tabs and report downloads.")

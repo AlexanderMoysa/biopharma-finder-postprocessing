@@ -1,3 +1,10 @@
+# v0.4.29 — preserve analysis state across workspaces
+
+- Restore and detach persisted analysis widget values from conditional-widget cleanup before rendering any workspace. Live values (including intentional empty selections) take precedence over stored settings.
+- Filter and analyze using applied RAW run labels rather than an unapplied editor draft. Apply label edits before navigation; invalidate the previous UV context when labels are applied.
+- Provide Reset component filters in the sidebar and distinguish a filtered-out table from missing imported data. Reset does not change sources, applied exclusions, alignment or other settings.
+- No analytical algorithm changes; full-page UV/SS isolation and caching remain intact.
+
 # v0.4.28 — reliable peptide tooltip interaction
 
 - Hit-test apex markers and rendered label bounds independently of Plotly hover arbitration; create tooltip DOM before chart initialization.

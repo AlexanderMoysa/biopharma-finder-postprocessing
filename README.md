@@ -1,5 +1,7 @@
 # BioPharma Finder Post-processing
 
+**Version 0.4.29** — retain component filters and table settings across workspace navigation; use applied RAW labels consistently. Reset component filters without re-importing data or removing exclusions.
+
 **Version 0.4.28** — reliable peptide sequence hover and click-to-pin within adaptive UV chromatograms, including exported HTML. Retains compact v0.4.27 PTM/SS tooltips, plot methodology, and quiet interface. See [Tooltips and methodology](docs/TOOLTIPS_AND_METHODOLOGY.md).
 
 **Version 0.4.26** — automatic UV and MS Missed Cleavage Statistics, dominant-ID UV classification, MC annotation mode, reference/replicate comparisons, lazy collapsible tables, and on-demand Extended Analysis. See [Missed cleavage and extended analysis](docs/MISSED_CLEAVAGE.md). Existing UV–MS mapping and SS calculation algorithms unchanged.

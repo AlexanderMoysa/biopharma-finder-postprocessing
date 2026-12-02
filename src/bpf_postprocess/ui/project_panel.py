@@ -27,6 +27,31 @@ def seed_settings(state):
             state[key]=value
 
 
+def restore_settings_for_run(state):
+    """Keep persisted analysis values independent of Streamlit widget lifetime.
+
+    Streamlit removes widget-owned keys when a conditional page stops rendering
+    them. Assigning a value in the new run before registering widgets interrupts
+    that cleanup and supplies the value when the widget is registered again.
+    Prefer a live value (including an intentional empty selection) over memory;
+    use memory only for keys already removed. Never retain button/editor state.
+    """
+    seed_settings(state)
+    for key in list(state):
+        if widget_key(key):
+            state[key] = state[key]
+
+
+def reset_component_filters(state):
+    """Reset visibility only; keep sources, labels, exclusions and other tools."""
+    def is_filter(key):
+        return isinstance(key,str) and key.startswith(('filter_', 'id_type_selector_', 'id_type_overall_selector_'))
+    for mapping in (state, state.get(MEMORY_KEY,{}), state.get('_project_option_catalog',{})):
+        for key in list(mapping):
+            if is_filter(key) and widget_key(key):
+                del mapping[key]
+
+
 def remember_on_exit(func):
     """Dialogs rerun independently of the app; retain their filter settings."""
     @wraps(func)
