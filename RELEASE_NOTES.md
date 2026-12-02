@@ -1,3 +1,10 @@
+# v0.4.27 — compact peptide tooltips and analytical methodology
+
+- Preserve short UV labels; hover shows peptide sequence and nonzero MC, modification names/sites and sequence-inferred unique SS links. Ambiguous sites and SS connectivity remain visibly unresolved.
+- Plot help with short description and expandable, selectable equations and methodology. No copy/export controls.
+- Hide Performance Monitor UI, retain instrumentation and cache. Collapse routine importer notes; keep actual data-quality warnings/errors visible.
+- No analytical algorithm or project schema changes.
+
 # v0.4.26 — missed cleavage and extended peptide mapping analysis
 
 - Automatic UV and MS missed-cleavage statistics in Merging UV and MS data, immediately after association charts. Classify UV once using existing Main peptide and configurable minimum dominance (50% default). Separate unclassified, mixed, invalid and excluded observations. Retain all included valid UV areas in denominator.

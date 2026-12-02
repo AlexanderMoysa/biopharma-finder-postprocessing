@@ -1,5 +1,6 @@
 """Scrollable UV–MS workspace and native compact dialog; shared analytical content."""
 from __future__ import annotations
+from bpf_postprocess.ui.methodology import chart
 from bpf_postprocess.processing.missed_cleavage import missed_cleavage,compare_cleavage
 from bpf_postprocess.ui.cleavage_panel import cleavage_panel,details,reveal,mc_tables,extended_panel,comparison_panel,modification_comparison_panel
 from bpf_postprocess.ui.performance import cached
@@ -149,8 +150,8 @@ def render_uv_mapping(selected, catalog, dataset, *, rerun_scope):
     n=int((p.included&p.main_ms_peptide.ne('')).sum()); total=int(p.included.sum()); area=p.loc[p.included&p.main_ms_peptide.ne(''),'recalculated_uv_area_pct'].sum(min_count=1)
     a,b,c=st.columns(3); a.metric('Included UV peaks',total); b.metric('With selected MS IDs',f'{n}/{total}'); c.metric('Associated included UV area',f'{area:.2f}%' if pd.notna(area) else ('0.00%' if total else 'N/A'))
     a,b=st.columns(2)
-    a.plotly_chart(statistics_plot(stats,'peak_count','Integrated UV peaks · count'),width='stretch',key='uv_map_counts')
-    b.plotly_chart(statistics_plot(stats,'included_uv_area_pct','Included UV peak area'),width='stretch',key='uv_map_area')
+    chart(a,statistics_plot(stats,'peak_count','Integrated UV peaks · count'),'uv_counts',width='stretch',key='uv_map_counts')
+    chart(b,statistics_plot(stats,'included_uv_area_pct','Included UV peak area'),'uv_area',width='stretch',key='uv_map_area')
     details(stats,'UV association summary · detailed table','uv_map_stats')
     a,b=st.columns(2)
     for col,ext in [(a,'png'),(b,'svg')]: lazy_download(col, 'Statistics '+ext.upper(),lambda: cached(statistics_bytes, stats,ext),f'uv_ms_statistics.{ext}',f'image/{"svg+xml" if ext=="svg" else ext}',key='uv_stat_'+ext)
@@ -165,8 +166,8 @@ def render_uv_mapping(selected, catalog, dataset, *, rerun_scope):
     b.metric('Fully associated with included UV',f'{int(selected_stats[count_field])}/{int(ms_stats[count_field].sum())}')
     c.metric('Associated selected MS Area',f'{actual.ms_area_pct:.2f}%' if pd.notna(actual.ms_area_pct) else 'N/A')
     a,b=st.columns(2)
-    a.plotly_chart(statistics_plot(ms_stats,count_field,'Selected MS '+level.lower()+' · count'),width='stretch',key='uv_map_ms_counts')
-    b.plotly_chart(statistics_plot(component_stats,'ms_area_pct','Selected MS Area · fractional abundance'),width='stretch',key='uv_map_ms_area')
+    chart(a,statistics_plot(ms_stats,count_field,'Selected MS '+level.lower()+' · count'),'ms_counts',width='stretch',key='uv_map_ms_counts')
+    chart(b,statistics_plot(component_stats,'ms_area_pct','Selected MS Area · fractional abundance'),'ms_area',width='stretch',key='uv_map_ms_area')
     st.caption('MS Area denominator: every selected component with finite positive area, including missing RT and ambiguous assignments. Count groups use adjacent RT gaps, with no extra alignment landmark threshold; mixed groups are separate. Missing RT records cannot form RT groups. Area chart always uses actual component assignments, not the whole area of a partially matched group. Relative MS Area is not molar abundance.')
     details(ms_stats,'MS association summary · count table','uv_map_ms_stats',downloads=True,download_name='ms_association_counts')
     if level=='RT groups':
@@ -185,13 +186,13 @@ def render_uv_mapping(selected, catalog, dataset, *, rerun_scope):
     cleavage_panel(mc)
     st.markdown('**Annotated UV chromatogram**')
     trace=tm.get(r.trace_id)
-    st.caption('RT and peptide labels above UV apices; shifted labels have leader lines. Full identifications are available on hover and in the table. Use manual RT limits for dense regions.')
+    st.caption('RT and peptide labels above UV apices; shifted labels have leader lines. Hover over a label or apex for the main peptide sequence and modification/SS evidence. Full identifications remain in the table. Use manual RT limits for dense regions.')
     mode=st.radio('Peak annotation',['Main peptide','All identified peptides','No labels','Missed cleavage'],horizontal=True,key='uv_map_label_mode')
     plot_peaks=mc.peaks if mode=='Missed cleavage' else p
     if trace is None: st.info('Raw UV trace missing; integration mapping is available but no chromatogram can be drawn.')
     else:
         fig,xr,yr=chromatogram_view('uv_map_chrom_'+chosen,data_range(trace.data.time_min),data_range(trace.data.signal_mau),
-            lambda x,y: cached(chromatogram_plot, trace,plot_peaks,mode,x_range=x,y_range=y))
+            lambda x,y: cached(chromatogram_plot, trace,plot_peaks,mode,x_range=x,y_range=y,components=result.components))
         a,b,c=st.columns(3)
         for col,ext in [(a,'png'),(b,'svg')]: lazy_download(col, 'Chromatogram '+ext.upper(),lambda: cached(chromatogram_bytes, trace,plot_peaks,mode,ext,x_range=xr,y_range=yr),f'{_slug(r.raw_file)}_uv_ms.{ext}',f'image/{"svg+xml" if ext=="svg" else ext}',key='uv_chrom_'+ext)
         lazy_download(c, 'Interactive HTML',lambda: cached(adaptive_chromatogram_html, fig).encode(),f'{_slug(r.raw_file)}_uv_ms.html','text/html',key='uv_chrom_html')
@@ -300,5 +301,5 @@ def render_uv_mapping(selected, catalog, dataset, *, rerun_scope):
                 if t is not None:
                     z.writestr(folder+'/Raw_UV_Trace.csv',cached(csv_bytes, t.data))
                     z.writestr(folder+'/chromatogram.png',cached(chromatogram_bytes, t,mcp,mode)); z.writestr(folder+'/chromatogram.svg',cached(chromatogram_bytes, t,mcp,mode,'svg'))
-                    z.writestr(folder+'/chromatogram.html',cached(adaptive_chromatogram_html, cached(chromatogram_plot, t,mcp,mode)).encode())
+                    z.writestr(folder+'/chromatogram.html',cached(adaptive_chromatogram_html, cached(chromatogram_plot, t,mcp,mode,components=m.components)).encode())
         st.download_button('Download batch ZIP',out.getvalue(),'uv_ms_batch.zip','application/zip',key='uv_map_batch_download', on_click='ignore')

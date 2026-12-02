@@ -1,5 +1,6 @@
 """Full-page workspace: manual expected bonds, then explicit paired RAW analysis."""
 from __future__ import annotations
+from bpf_postprocess.ui.methodology import chart
 from bpf_postprocess.ui.performance import cached, cached_batch
 from bpf_postprocess.ui.performance import lazy_download
 import hashlib
@@ -106,7 +107,7 @@ def disulfide_page(dataset):
         fp=_hash([(c.number,c.sequence) for c in chains]); store=st.session_state.setdefault('ss_expected_structures',{})
         structure=store.setdefault(fp,{'bonds':[],'confirmed':False,'source_note':''}); bonds=structure['bonds']; confirmed=structure['confirmed']
         def name(s):return f'{s[0]}:{next(c.name for c in chains if c.number==s[0])} · C{s[1]}'
-        st.plotly_chart(cached(cysteine_map, chains,bonds),width='stretch',theme=None,key='ss_cysteine_'+fp)
+        chart(st,cached(cysteine_map, chains,bonds),'ss_map',width='stretch',theme=None,key='ss_cysteine_'+fp)
         used={tuple(x) for b in bonds for x in b}; free=[s for s in sites if s not in used]
         if not confirmed and len(free)>=2:
             a,b=st.columns(2)
@@ -220,7 +221,7 @@ def disulfide_page(dataset):
         if not combined['Complexes'].empty:
             import plotly.express as px
             stat=combined['Complexes'].groupby(['pair_experiment','connectivity_status'],dropna=False).nr_ss_ms_area_pct.sum().reset_index()
-            st.plotly_chart(px.bar(stat,x='pair_experiment',y='nr_ss_ms_area_pct',color='connectivity_status',labels={'nr_ss_ms_area_pct':'Relative selected SS MS Area (%)'},title='SS signal by connectivity status'),width='stretch',key='ss_stats_chart')
+            chart(st,px.bar(stat,x='pair_experiment',y='nr_ss_ms_area_pct',color='connectivity_status',labels={'nr_ss_ms_area_pct':'Relative selected SS MS Area (%)'},title='SS signal by connectivity status'),'ss_stats',width='stretch',key='ss_stats_chart')
             combined['Connectivity_MS_summary']=stat
             matrix=combined['Complexes'].groupby(['identification','modification','peptide_sequence','pair_experiment'],dropna=False).nr_ss_ms_area_pct.sum().unstack('pair_experiment').reset_index()
             st.markdown('**Multi-sample SS comparison · relative selected SS MS signal by full BF ID**')

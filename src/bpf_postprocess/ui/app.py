@@ -13,7 +13,9 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from bpf_postprocess.ui.performance import cached, lazy_download, begin, show_monitor, plotly_html_bytes
+from bpf_postprocess.ui.methodology import chart
+from bpf_postprocess.ui.import_notes import render_import_notes
+from bpf_postprocess.ui.performance import cached, lazy_download, begin, plotly_html_bytes
 from bpf_postprocess.model import make_runs
 from bpf_postprocess.project import compact_ms_source, reopen_sources
 from bpf_postprocess.ui.project_panel import (project_panel, local_paths, replace_sources,
@@ -49,7 +51,7 @@ from bpf_postprocess.reports.exports import (
 
 st.set_page_config(page_title="BioPharma Finder Post-processing", layout="wide", page_icon="🧪")
 st.title("BioPharma Finder · Peptide Mapping")
-st.caption("v0.4.25 · Local analysis · multiple experiments and RAW runs · experimental PMF reader")
+st.caption("v0.4.27 · Local analysis · multiple experiments and RAW runs")
 st.markdown(section_css(), unsafe_allow_html=True)
 st.markdown(mapping_button_css(), unsafe_allow_html=True)
 
@@ -179,7 +181,7 @@ if ss_open:
     with uv_mapping_page_slot:
         disulfide_page(dataset)
     remember_settings(st.session_state)
-    show_monitor()
+
     st.stop()
 context = st.session_state.get('_perf_uv_context')
 if uv_mapping_view == 'page' and context is not None and context[0] is st.session_state.get('dataset'):
@@ -188,7 +190,7 @@ if uv_mapping_view == 'page' and context is not None and context[0] is st.sessio
         with st.container(key="section_uv_mapping"):
             open_uv_mapping_page(analysis_selected, comparison_catalog, dataset)
     remember_settings(st.session_state)
-    show_monitor()
+
     st.stop()
 if uv_mapping_view == 'page':
     # One-time restoration of the saved analysis scope, not every UI event.
@@ -261,14 +263,13 @@ with st.container(key="bpf_main_analysis"):
                 uv_import_panel(st.session_state.get("dataset"))
 
     if "dataset" not in st.session_state:
-        show_monitor()
+
         st.write("Upload one or more experiments above. A BioPharma Finder file may contain several RAW runs.")
         st.stop()
 
     dataset=st.session_state["dataset"]
     source_csv_tables = getattr(dataset, "source_csv_tables", {})
-    for warning in dataset.warnings:
-        st.warning(warning)
+    render_import_notes(st, dataset.warnings)
 
     with st.container(key="section_runs"):
         with st.expander("1 · Experiment / RAW run labels", expanded=True):
@@ -425,7 +426,7 @@ with st.container(key="bpf_main_analysis"):
             with st.container(key="section_uv_mapping"):
                 open_uv_mapping_page(analysis_selected, comparison_catalog, dataset)
         remember_settings(st.session_state)
-        show_monitor()
+
         st.stop()
     module = st.radio("Analysis section", ["Peptide comparison", "Multi-sample & replicates", "Modifications", "Unidentified", "Export report"],
                       horizontal=True, key="analysis_active_module")
@@ -544,7 +545,7 @@ with st.container(key="bpf_main_analysis"):
             fig = px.bar(plot_data, x="raw_file", y="ms_area", color="sample",
                          hover_data=["experiment", "preparation", "component_count"],
                          title=feature, labels={"ms_area": "MS Area", "raw_file": "RAW run"})
-            st.plotly_chart(fig, width="stretch")
+            chart(st,fig,"peptide_area",width="stretch")
             downloads(plot_data, "selected_peptide_areas")
             lazy_download(st, "⬇ Figure PNG", lambda: cached(static_bar_figure_bytes, plot_data, feature, "png"),
                                "peptide_comparison.png", "image/png")
@@ -596,7 +597,7 @@ with st.container(key="bpf_main_analysis"):
             heat = px.imshow(heatmap_log, aspect="auto", color_continuous_scale="Viridis",
                              labels={"x": "RAW run", "y": "Identification", "color": "log10(Area+1)"})
             heat.update_layout(height=min(1100, max(350, 22 * len(heatmap_log))))
-            st.plotly_chart(heat, width="stretch")
+            chart(st,heat,"area_heatmap",width="stretch")
             lazy_download(st, "⬇ Heatmap HTML", lambda: cached(plotly_html_bytes, heat),
                                "area_heatmap.html", "text/html")
             ha, hb = st.columns(2)
@@ -621,7 +622,7 @@ with st.container(key="bpf_main_analysis"):
             group_data = comparison_areas.loc[comparison_areas["feature"] == chosen_feature].copy()
             groupfig = px.bar(group_data, x="sample", y="ms_area", color="preparation", barmode="group",
                               hover_data=["raw_file", "experiment"], title=chosen_feature)
-            st.plotly_chart(groupfig, width="stretch")
+            chart(st,groupfig,"peptide_area",width="stretch")
             lazy_download(st, "⬇ Grouped plot PNG", lambda: cached(simple_bar_figure_bytes, 
                 group_data, "raw_file", "ms_area", "Grouped peptide areas", "png"),
                 "grouped_peptide_areas.png", "image/png")
@@ -632,8 +633,9 @@ with st.container(key="bpf_main_analysis"):
         st.write("BF modification labels and MS Area per RAW run. The native PMF reader derives most labels and "
                  "peptide sequences from identification text, but does **not** reconstruct disulfide sites or connectivity.")
         if selected["source_type"].eq("resultsbpf").any():
-            st.warning("PMF modification fields are inferred, not decoded from dedicated PMF metadata. "
-                       "Site-specific disulfide assignments require the BF CSV export or further parser validation.")
+            with st.expander("Modification annotation provenance", expanded=False):
+                st.write("PMF modification fields are inferred, not decoded from dedicated PMF metadata. "
+                         "Site-specific disulfide assignments require the BF CSV export or further parser validation.")
         st.write("**Choose peptide identifications for modification analysis**. "
                  "A checkbox removes that peptide from the modification-area and "
                  "relative-fraction calculations across all RAW runs.")
@@ -684,7 +686,7 @@ with st.container(key="bpf_main_analysis"):
                     hover_data=["sample", "preparation"],
                     labels={"modified_ms_area_pct": "Modified MS Area (%)"},
                 )
-                st.plotly_chart(fig_mod, width="stretch")
+                chart(st,fig_mod,"ptm",width="stretch")
 
     elif module == "Unidentified":
         st.write("Unknown components have no peptide identification, so they are selected "
@@ -733,7 +735,6 @@ with st.container(key="bpf_main_analysis"):
                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         downloads(analysis_selected,"report_selected_components",title="Report components")
 
-    st.caption("Experimental research software. Validate native PMF and quantitative metrics against BioPharma Finder CSV exports.")
 
 # A requested compact modal is opened once; the main page remains available.
 if uv_mapping_view == 'dialog':
@@ -741,4 +742,4 @@ if uv_mapping_view == 'dialog':
     open_uv_mapping_dialog(analysis_selected, comparison_catalog, dataset)
 
 remember_settings(st.session_state)
-show_monitor()
+

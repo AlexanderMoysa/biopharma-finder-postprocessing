@@ -40,22 +40,25 @@ def label_rows(peaks, mode='Main peptide'):
         yield p, f'{p.peak_no}: '+(label or 'No selected ID')+(' [excluded]' if not p.included else '')
 
 
-def chromatogram_plot(trace, peaks, mode='Main peptide', *, x_range=None, y_range=None):
+def chromatogram_plot(trace, peaks, mode='Main peptide', *, x_range=None, y_range=None, components=None):
     d=trace.data
     fig=go.Figure(go.Scattergl(x=d.time_min,y=d.signal_mau,mode='lines',name='UV signal',line={'width':1,'color':'#28669b'}))
+    from .peptide_tooltips import peak_tooltips
+    tooltips=peak_tooltips(peaks,components)
     labels=[]
     for i,(p,label) in enumerate(label_rows(peaks,mode)):
         y=float(np.interp(p.rt_min,d.time_min,d.signal_mau))
         c=peak_color(p,mode)
         if p.uv_window_valid: fig.add_vrect(x0=p.rt_start_min,x1=p.rt_stop_min,fillcolor=c,opacity=.10,line_width=0)
         fig.add_trace(go.Scatter(x=[p.rt_min],y=[y],mode='markers',marker={'color':c,'size':6},name=f'Peak {p.peak_no}',showlegend=False,
-             text=[f'{label}<br>Main peptide: {p.main_ms_label}<br>All selected IDs: {p.all_identified_peptides}<br>Original UV area: {p.relative_area_pct:.3f}%'],hovertemplate='%{text}<br>RT %{x:.4f} min<extra></extra>'))
+             customdata=[str(p.peak_no)],text=[tooltips[str(p.peak_no)][1]],hovertemplate='%{text}<br>RT %{x:.3f} min<extra></extra>'))
         if mode!='No labels':
-            labels.append(dict(rt=p.rt_min,y=y,label=label,color=c,show_peptide=bool(mode=='Missed cleavage' or p.main_ms_label or (mode=='All identified peptides' and p.all_peptide_labels))))
+            labels.append(dict(rt=p.rt_min,y=y,label=label,color=c,tooltip_key=str(p.peak_no),hovertext=tooltips[str(p.peak_no)][1],show_peptide=bool(mode=='Missed cleavage' or p.main_ms_label or (mode=='All identified peptides' and p.all_peptide_labels))))
     if mode=='Missed cleavage':
         for category in sorted(set(getattr(peaks,'mc_category',[]))):
             fig.add_trace(go.Scatter(x=[None],y=[None],mode='markers',name=category,marker=dict(color=category_color(category),size=7)))
     fig.update_layout(title=f'{trace.sample_name} · {trace.wavelength_nm or "?"} nm',xaxis_title='Retention time (min)',yaxis_title='Absorbance (mAU)',height=560,margin={'t':100},hovermode='closest')
+    fig.update_layout(meta={"peptide_tooltips":{k:v[0] for k,v in tooltips.items()}})
     return add_peak_labels(fig,labels,x_range or data_range(d.time_min),y_range)
 
 

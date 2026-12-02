@@ -1,5 +1,6 @@
 """UI for UV-first matching, audit, and descriptive comparison statistics."""
 from __future__ import annotations
+from bpf_postprocess.ui.methodology import chart
 from bpf_postprocess.ui.performance import plotly_html_bytes
 from bpf_postprocess.ui.performance import cached
 from bpf_postprocess.ui.performance import lazy_download
@@ -88,18 +89,18 @@ def statistics_panel(long,summary,ms_stats,sample_stats,group_stats,scope):
     if not d.empty:
         fig=go.Figure(go.Bar(x=d.reference_uv_peak_no.astype(int).astype(str),y=d.delta_uv_area_pct_points))
         fig.update_layout(title='Relative UV Area difference · test minus reference',xaxis_title='Reference UV peak',yaxis_title='Difference (pp)',template='plotly_white')
-        st.plotly_chart(fig,width='stretch',key='uv_cmp_delta_plot_'+scope);_chart_downloads(fig,d,'delta',scope)
+        chart(st,fig,'uv_delta',width='stretch',key='uv_cmp_delta_plot_'+scope);_chart_downloads(fig,d,'delta',scope)
         x=d.reference_recalculated_uv_area_pct;y=d.target_recalculated_uv_area_pct;lim=max(x.max(),y.max(),1)
         fig=go.Figure(go.Scatter(x=x,y=y,mode='markers',text=d.reference_main_ms_label,customdata=d.reference_uv_peak_no,hovertemplate='Peak %{customdata}<br>%{text}<br>Reference %{x:.4f}%<br>Test %{y:.4f}%<extra></extra>'))
         fig.add_trace(go.Scatter(x=[0,lim],y=[0,lim],mode='lines',line=dict(dash='dash',color='gray'),name='y = x'))
         fig.update_layout(title='Matched UV peak areas',xaxis_title='Reference UV Area (%)',yaxis_title='Test UV Area (%)',template='plotly_white')
-        st.plotly_chart(fig,width='stretch',key='uv_cmp_correlation_plot_'+scope);_chart_downloads(fig,d,'correlation',scope)
+        chart(st,fig,'uv_correlation',width='stretch',key='uv_cmp_correlation_plot_'+scope);_chart_downloads(fig,d,'correlation',scope)
     if not ms_stats.empty:
         st.markdown('**MS identification consistency · matched UV peaks**')
         m=ms_stats.loc[ms_stats.target_run.eq(choice)]
         a,b=st.columns(2)
         for col,field,title in [(a,'peak_count','By matched peak count'),(b,'reference_uv_area_pct','By matched reference UV Area')]:
-            if m[field].sum()>0:col.plotly_chart(go.Figure(go.Pie(labels=m.ms_comparison_status,values=m[field],hole=.6)).update_layout(title=title),width='stretch',key='uv_cmp_ms_pie_'+field+scope)
+            if m[field].sum()>0:chart(col,go.Figure(go.Pie(labels=m.ms_comparison_status,values=m[field],hole=.6)).update_layout(title=title),'ms_consistency_count' if field=='peak_count' else 'ms_consistency_area',width='stretch',key='uv_cmp_ms_pie_'+field+scope)
         details(m,'MS identification consistency · detailed table','uv_cmp_ms_stats')
         _download(ms_stats,'MS_Consistency_Statistics','uv_cmp_ms_stats_csv_'+scope)
     st.markdown('**Replicates and sample groups**')
@@ -135,5 +136,5 @@ def integration_review(long, ref_name, traces, scope):
     if not fig.data:st.info('Raw UV traces were not imported. Use the RT and MS evidence above for review in Chromeleon.');return
     if pd.notna(row.cross_sample_ms_rt_min):fig.add_vline(x=float(row.cross_sample_ms_rt_min),line_dash='dot',line_color='#777',annotation_text='Existing BF ID')
     fig.update_layout(template='plotly_white',xaxis=dict(title='Retention time (min)',range=[center-half,center+half]),yaxis_title='UV (mAU)',title='UV integration review · original signals')
-    st.plotly_chart(fig,width='stretch',key='uv_cmp_review_plot_'+scope)
+    chart(st,fig,'uv_review',width='stretch',key='uv_cmp_review_plot_'+scope)
     lazy_download(st, 'Review plot HTML',lambda: cached(plotly_html_bytes, fig),'uv_integration_review.html','text/html',key='uv_cmp_review_html_'+scope)

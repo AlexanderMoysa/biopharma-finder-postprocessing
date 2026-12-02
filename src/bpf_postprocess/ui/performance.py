@@ -110,9 +110,6 @@ def begin():
     import streamlit as st
     st.session_state['_perf_start'] = perf_counter()
     st.session_state['_perf_events'] = []
-    if st.sidebar.checkbox('Performance monitor', key='analysis_performance_monitor'):
-        if st.sidebar.button('Clear calculation cache', key='_perf_clear'):
-            st.session_state.pop('_perf_cache', None)
 
 
 def record(name, elapsed, hit=False):

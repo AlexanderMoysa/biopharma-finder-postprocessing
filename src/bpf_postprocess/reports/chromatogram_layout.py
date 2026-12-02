@@ -247,7 +247,7 @@ def add_peak_labels(fig, peaks, x_range, y_range=None, *, body_height=None, nati
         out.add_annotation(x=q.x,y=q.y,xref='x',yref='y',text='<br>'.join(escape(line) for line in q.lines),
                            showarrow=False,xshift=0,yshift=0,xanchor='center',yanchor='bottom',
                            textangle=-90,font=dict(size=FONT_SIZE,color='#202020',family='DejaVu Sans, Arial, sans-serif'),align='left',borderpad=0,
-                           hovertext='<br>'.join(escape(line) for line in peak_text(p)))
+                           hovertext=p.get('hovertext','<br>'.join(escape(line) for line in peak_text(p))))
     meta=dict(out.layout.meta) if isinstance(out.layout.meta,dict) else {}
     meta['peak_labels']={'visible':len(positions),'compact':sum(q.compact for q in positions),
                          'omitted':len({(p['rt'],p['y'],tuple(peak_text(p))) for p in labels})-len(positions)}
@@ -263,7 +263,7 @@ def add_peak_labels(fig, peaks, x_range, y_range=None, *, body_height=None, nati
         variants=list(dict.fromkeys((full,wrapped,compact))) if full!=compact else [compact]
         # Escaped, so peptide annotations are literal text, never HTML markup.
         candidates.append(dict(rt=rt,y=y,variants=["<br>".join(escape(line) for line in v) for v in variants],
-                               compact_text=escape(compact[0])))
+                               compact_text=escape(compact[0]),tooltip_key=p.get("tooltip_key")))
     meta['adaptive_peak_labels']=dict(peaks=candidates,base_shape_count=base_shape_count,
         base_annotation_count=base_annotation_count,offset_mau=PEAK_LABEL_OFFSET_MAU,
         font_size=FONT_SIZE,max_dx=MAX_X_SHIFT,max_dy=MAX_Y_SHIFT,gap=GAP)

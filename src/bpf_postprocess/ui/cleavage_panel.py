@@ -1,5 +1,6 @@
 """Automatic MC summary, genuinely lazy auxiliary tables and extended charts."""
 from __future__ import annotations
+from bpf_postprocess.ui.methodology import chart,extended_method
 import io
 import numpy as np
 import pandas as pd
@@ -49,8 +50,8 @@ def cleavage_panel(mc):
         st.subheader(title)
         for col,(label,value) in zip(st.columns(3),metrics):col.metric(label,value)
         a,b=st.columns(2)
-        a.plotly_chart(cached(statistics_plot,d,count,('Included UV peaks' if level=='uv' else 'Eligible MS peptide features')+' · count'),width='stretch',key='uv_mc_count_'+level)
-        b.plotly_chart(cached(statistics_plot,d,area,('Included UV Area' if level=='uv' else 'Eligible MS Area (unknown MC included)')),width='stretch',key='uv_mc_area_'+level)
+        chart(a,cached(statistics_plot,d,count,('Included UV peaks' if level=='uv' else 'Eligible MS peptide features')+' · count'),'mc_'+level+'_count',parameters=(f"Dominance threshold: {s['dominance_threshold_pct']}%" if level=='uv' else f"Peptide RT grouping gap: {s['peptide_group_gap_min']} min"),width='stretch',key='uv_mc_count_'+level)
+        chart(b,cached(statistics_plot,d,area,('Included UV Area' if level=='uv' else 'Eligible MS Area (unknown MC included)')),'mc_'+level+'_area',parameters=(f"Dominance threshold: {s['dominance_threshold_pct']}%" if level=='uv' else f"Peptide RT grouping gap: {s['peptide_group_gap_min']} min"),width='stretch',key='uv_mc_area_'+level)
         details(d,title+' · detailed table','uv_mc_stats_'+level,downloads=True)
         a,b=st.columns(2)
         for col,ext in [(a,'png'),(b,'svg')]:
@@ -103,7 +104,7 @@ def _plot_bytes(fig,ext):
 
 def plot(fig,key):
     import streamlit as st
-    st.plotly_chart(fig,width='stretch',key=key)
+    chart(st,fig,extended_method(key),width='stretch',key=key)
     a,b,c=st.columns(3)
     for col,ext in [(a,'png'),(b,'svg')]:lazy_download(col,ext.upper(),lambda:cached(_plot_bytes,fig,ext),key+'.'+ext,'image/'+('svg+xml' if ext=='svg' else ext),key=key+ext)
     lazy_download(c,'HTML',lambda:cached(plotly_html_bytes,fig),key+'.html','text/html',key=key+'html')

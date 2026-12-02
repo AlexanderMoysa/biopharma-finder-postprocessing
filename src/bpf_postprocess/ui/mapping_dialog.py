@@ -1,5 +1,6 @@
 """Streamlit modal for selected-only, per-RAW sequence coverage maps."""
 from __future__ import annotations
+from bpf_postprocess.ui.methodology import help_for
 from bpf_postprocess.ui.performance import cached
 from bpf_postprocess.ui.performance import lazy_download
 
@@ -161,6 +162,7 @@ def open_mapping_dialog(
         else:
             st.caption("Fallback: regional MS Area / strongest interval in the same chain (not BF Recovery). "
                        "Molar abundance unavailable for this run.")
+    help_for(st,"coverage")
     st.image(cached(coverage_figure_bytes, report,'png',residues_per_row,view_mode=view_mode),width='stretch')
     if view_mode=='compact':
         st.markdown("**Compact peptide regions — one representative per sequence interval**")

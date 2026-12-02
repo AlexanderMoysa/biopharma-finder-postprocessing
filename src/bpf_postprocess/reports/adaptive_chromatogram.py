@@ -11,7 +11,7 @@ def adaptive_chromatogram_html(fig):
     """Render responsive interactive HTML, including offline Plotly and layout JS."""
     out=go.Figure(fig)
     meta=out.layout.meta if isinstance(out.layout.meta,dict) else {}
-    if not meta.get('adaptive_peak_labels',{}).get('peaks'):
+    if not meta.get('adaptive_peak_labels',{}).get('peaks') and not meta.get('peptide_tooltips'):
         return out.to_html(include_plotlyjs=True,config={'scrollZoom':True,'displaylogo':False,'responsive':True})
     # SVG traces avoid WebGL failures in sandboxed browser frames. Preserve
     # every UV point and all secondary-axis data; native view still uses WebGL.
@@ -22,6 +22,8 @@ def adaptive_chromatogram_html(fig):
             data.append(go.Scatter(**spec))
         else:
             data.append(t)
+        if meta.get("peptide_tooltips") and t.name and t.name.startswith("Peak ") and t.customdata is not None:
+            data[-1].update(hoverinfo="none",hovertemplate=None)
     out=go.Figure(data=data,layout=out.layout,frames=out.frames)
     # The iframe (or standalone browser window) supplies the actual size.
     out.update_layout(width=None,height=None,autosize=True)
@@ -35,4 +37,6 @@ def adaptive_chromatogram_html(fig):
 #bpf-status{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 #bpf-tools button{cursor:pointer;border:1px solid #bbb;background:white;color:#222;border-radius:4px;padding:3px 8px}
 #bpf-plot{height:100%;min-height:0;min-width:0}#bpf-plot>div{height:100%;width:100%}
-</style></head><body><main id="bpf-root"><div id="bpf-tools"><span id="bpf-status" role="status">Measuring peak labels…</span><button id="bpf-fullscreen" type="button">Fullscreen</button></div><div id="bpf-plot">'''+plot+'''</div></main></body></html>'''
+#bpf-peptide-tooltip{position:fixed;z-index:10000;pointer-events:none;display:none;background:#fff;color:#202020;border:1px solid #aaa;border-radius:6px;box-shadow:0 3px 12px #0003;padding:8px;max-width:min(500px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:hidden;font:12px Arial,sans-serif;overflow-wrap:anywhere}
+#bpf-peptide-tooltip svg{display:block;max-width:100%;height:auto}.bpf-peptide-title{font-size:11px;font-weight:600;margin-bottom:3px}.bpf-peptide-note{font-size:11px;margin-top:3px}.bpf-peptide-seq{font:600 13px monospace;overflow-wrap:anywhere}
+</style></head><body><main id="bpf-root"><div id="bpf-tools"><span id="bpf-status" role="status">Measuring peak labels…</span><button id="bpf-fullscreen" type="button">Fullscreen</button></div><div id="bpf-plot">'''+plot+'''</div><div id="bpf-peptide-tooltip" role="tooltip"></div></main></body></html>'''

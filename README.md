@@ -1,5 +1,7 @@
 # BioPharma Finder Post-processing
 
+**Version 0.4.27** — compact sequence tooltips for UV peaks, conservative PTM/SS highlighting, selectable plot methodology with More, hidden performance monitor and collapsed routine PMF provenance. See [Tooltips and methodology](docs/TOOLTIPS_AND_METHODOLOGY.md).
+
 **Version 0.4.26** — automatic UV and MS Missed Cleavage Statistics, dominant-ID UV classification, MC annotation mode, reference/replicate comparisons, lazy collapsible tables, and on-demand Extended Analysis. See [Missed cleavage and extended analysis](docs/MISSED_CLEAVAGE.md). Existing UV–MS mapping and SS calculation algorithms unchanged.
 
 **Version 0.4.25** — dependent cysteine selectors for manual SS editing; retains on-demand exports, isolated full-page workspaces, session-local calculation caching, optional two-process SS pair analysis and performance monitor. See [Performance](docs/PERFORMANCE.md) and [Disulfide Mapping](docs/DISULFIDE_MAPPING.md). Scientific calculation algorithms and source data are unchanged.
