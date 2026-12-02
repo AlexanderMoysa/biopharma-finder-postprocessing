@@ -5,7 +5,7 @@
 #>
 param(
     [string]$Repository = 'https://github.com/AlexanderMoysa/biopharma-finder-postprocessing.git',
-    [string]$Branch = 'release/v0.4.29',
+    [string]$Branch = 'release/v0.4.30',
     [switch]$IncludeReferenceFixtures
 )
 $ErrorActionPreference = 'Stop'
@@ -41,7 +41,7 @@ try {
     Copy-Item (Join-Path $source '.streamlit/config.toml') (Join-Path $settings 'config.toml') -Force
     Invoke-Git add -A
     Invoke-Git diff --cached --stat
-    Invoke-Git commit -m 'Release v0.4.29: preserve analysis state across workspace navigation'
+    Invoke-Git commit -m 'Release v0.4.30: non-native disulfide diagnostics and comparison'
     Invoke-Git push -u origin $Branch
     Write-Host "Published $Branch. Review and merge it into main on GitHub."
     Write-Host "Working copy: $dest"

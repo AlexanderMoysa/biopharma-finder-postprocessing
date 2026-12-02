@@ -1,3 +1,9 @@
+# v0.4.30 — non-native disulfide statistics
+
+- Classify obligatory non-native SS connectivity, including repeated peptide homodimers, without changing expected bond coverage.
+- Separate required specific bonds from possible candidates, with run-level MS and dominant UV statistics, comparison and Excel audit.
+- Highlight non-native SS complexes in the existing overlay.
+
 # v0.4.29 — preserve analysis state across workspaces
 
 - Restore and detach persisted analysis widget values from conditional-widget cleanup before rendering any workspace. Live values (including intentional empty selections) take precedence over stored settings.

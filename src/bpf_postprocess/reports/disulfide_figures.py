@@ -46,7 +46,10 @@ def _marks(trace,mapping,rows,peak_column,label_column):
 def overlay_data(nr_trace,r_trace,nr_uv,r_uv,complexes,constituents,residual=None):
     from ..processing.uv_ms_mapping import short_label
     nr=complexes.copy(); red=constituents.copy()
-    if not nr.empty:nr['short_id']=nr.identification.map(short_label)
+    if not nr.empty:
+        nr['short_id']=nr.identification.map(short_label)
+        if 'non_native_required' in nr:
+            nr.loc[nr.non_native_required,'short_id']+=' [non-native]'
     if not red.empty:red['short_id']=red.apply(lambda x:f"{x.chain}:{x.sequence[0]}{x.start}-{x.sequence[-1]}{x.end}",axis=1)
     a=_marks(nr_trace,nr_uv,nr,'nr_uv_peak_numbers','short_id')
     b=_marks(r_trace,r_uv,red,'reduced_uv_peak_numbers','short_id')

@@ -9,6 +9,7 @@ import pandas as pd
 import streamlit as st
 from bpf_postprocess.processing.coverage import reference_chains,default_mapping_proteins,check_sequences
 from bpf_postprocess.processing.disulfide import cysteines,validate_expected,analyze_pair,bond_key
+from bpf_postprocess.processing.ss_statistics import REQUIRED, COLORS, compare_bonds
 from bpf_postprocess.processing.selection import selected_rows
 from bpf_postprocess.processing.peptide_selection import apply_peptide_exclusions
 from bpf_postprocess.processing.sample_matching import match_uv,run_key
@@ -157,21 +158,22 @@ def disulfide_page(dataset):
         st.caption('Independent RAW scope: the main sidebar preparation / sample filters are not applied here. BF confidence and explicit exclusions can be applied to both RAWs. Different RTs after reduction are expected.')
         workers=st.radio('SS calculation workers', [1,2], horizontal=True, key='ss_analysis_workers',
                          help='Two processes only for independent uncached RAW pairs; one is usually faster for small datasets. Does not change analytical results.')
-        sig=_hash(fp,bonds,pairs,respect,conf,gap)
+        threshold=st.number_input('Minimum dominant peptide MS Area for UV classification (%)',min_value=0.,max_value=100.,value=50.,key='ss_uv_dominance_threshold',help='Use the existing Main peptide; ties and low dominance are uncertain. A minor SS component does not classify the full UV area.')
+        sig=_hash(fp,bonds,pairs,respect,conf,gap,threshold)
         if st.button('Run Disulfide Mapping',disabled=not pairs,key='ss_run',type='primary'):st.session_state['ss_analysis_signature']=sig
         if not pairs or st.session_state.get('ss_analysis_signature')!=sig:
             st.info('Select RAW pairs and click Run Disulfide Mapping. Results are not calculated while editing the expected bonds.');return
         data=source
         if respect:data=apply_peptide_exclusions(selected_rows(data,st.session_state.get('excluded_component_keys',set())),st.session_state.get('excluded_peptide_features',set()))
         if conf>0:data=data.loc[pd.to_numeric(data.confidence_pct,errors='coerce').ge(conf)]
-        uv=_uv_data(dataset); results={}; tables={k:[] for k in ('Complexes','Constituents','Expected_bond_coverage','Statistics','Residual_SS')}
+        uv=_uv_data(dataset); results={}; tables={k:[] for k in ('Complexes','Constituents','Expected_bond_coverage','Statistics','Residual_SS','Connectivity_distribution','UV_connectivity','UV_connectivity_distribution','Non_native_bond_evidence')}
         with st.spinner('Checking imported BF disulfide identifications...'):
             tasks=[]; contexts=[]
             for exp,n,r in pairs:
                 nr=data.loc[data.experiment.eq(exp)&data.raw_file.eq(n)].reset_index(drop=True);red=data.loc[data.experiment.eq(exp)&data.raw_file.eq(r)].reset_index(drop=True)
                 try:
                     nm,nt,ns=uv(exp,n,nr);rm,rt,rs=uv(exp,r,red)
-                    tasks.append(((nr,red,chains,bonds),dict(nr_uv=nm,reduced_uv=rm,rt_gap=gap)))
+                    tasks.append(((nr,red,chains,bonds),dict(nr_uv=nm,reduced_uv=rm,rt_gap=gap,dominance_threshold=threshold)))
                     contexts.append((exp,n,r,nm,nt,rm,rt,ns,rs))
                 except ValueError as exc:st.error(f'{exp}: {exc}');continue
             calculated,mode=cached_batch(analyze_pair,tasks,workers)
@@ -179,7 +181,7 @@ def disulfide_page(dataset):
             for (exp,n,r,nm,nt,rm,rt,ns,rs),(res,error,hit) in zip(contexts,calculated):
                 if error is not None:st.error(f'{exp}: {error}');continue
                 results[exp]=(res,nm,nt,rm,rt,ns,rs)
-                for key,frame in zip(tables,(res.complexes,res.constituents,res.coverage,res.statistics,res.residual)):
+                for key,frame in zip(tables,(res.complexes,res.constituents,res.coverage,res.statistics,res.residual,res.connectivity_summary,res.uv_connectivity,res.uv_connectivity_summary,res.nonnative_bonds)):
                     tables[key].append(frame.assign(pair_experiment=exp,non_reduced_raw=n,reduced_raw=r))
         if not results:return
         combined={k:pd.concat(v,ignore_index=True) if v else pd.DataFrame() for k,v in tables.items()}
@@ -188,6 +190,13 @@ def disulfide_page(dataset):
         filter_key='ss_connectivity_filter_'+fp
         widget_options(st.session_state,filter_key,status_options,multiple=True,select_new_if_all=True)
         status_filter=st.multiselect('Connectivity status (table display only)',status_options,default=status_options,key=filter_key) if status_options else []
+        st.markdown('**Non-native SS evidence**')
+        required=combined['Complexes'].loc[combined['Complexes'].get('non_native_required',pd.Series(False,index=combined['Complexes'].index)).fillna(False)]
+        if len(required):
+            st.warning(f'{len(required)} SS RT groups require at least one bond outside the confirmed expected map. This is sequence-level evidence, not proof of a preparation artifact.')
+        else:st.info('No required non-native SS connectivity observed in the selected BF identifications. This does not establish absence.')
+        with st.expander('Non-native SS complexes · detailed table',expanded=False):_table(required,'Non_native_complexes')
+        combined['Non_native_complexes']=required
         for key in ('Expected_bond_coverage','Complexes','Constituents','Residual_SS'):
             frame=combined[key]
             if key=='Complexes' and not frame.empty:frame=frame.loc[frame.connectivity_status.isin(status_filter)]
@@ -202,12 +211,16 @@ def disulfide_page(dataset):
             if nt is not None and rt is not None and (nt.wavelength_nm!=rt.wavelength_nm or nt.channel!=rt.channel):
                 st.warning('UV channels/wavelengths differ: overlay disabled. Correct source matching first.')
             else:
-                opts=[0]+res.complexes.get('complex_no',pd.Series(dtype=int)).tolist(); key='ss_overlay_complex_'+_hash(fp,exp);widget_options(st.session_state,key,opts)
-                choice=st.selectbox('Highlight disulfide-linked peptide',opts,format_func=lambda i:'All SS complexes' if not i else f'{i} · '+str(res.complexes.loc[res.complexes.complex_no.eq(i),'identification'].iloc[0]),key=key)
+                opts=[0,-1]+res.complexes.get('complex_no',pd.Series(dtype=int)).tolist(); key='ss_overlay_complex_'+_hash(fp,exp);widget_options(st.session_state,key,opts)
+                choice=st.selectbox('Highlight disulfide-linked peptide',opts,format_func=lambda i:'All SS complexes' if not i else 'Non-native required SS complexes' if i==-1 else f'{i} · '+str(res.complexes.loc[res.complexes.complex_no.eq(i),'identification'].iloc[0]),key=key)
                 show_nr=st.checkbox('Non-reduced',True,key='ss_show_nr');show_r=st.checkbox('Reduced',True,key='ss_show_r')
-                c=res.complexes if not choice else res.complexes.loc[res.complexes.complex_no.eq(choice)]
-                d=res.constituents if not choice or res.constituents.empty else res.constituents.loc[res.constituents.complex_no.eq(choice)]
-                series=overlay_data(nt if show_nr else None,rt if show_r else None,nm,rm,c,d,res.residual if not choice else res.residual.loc[res.residual.identification.isin(c.identification)])
+                c=res.complexes
+                if choice and not c.empty:
+                    c=c.loc[c.non_native_required] if choice==-1 else c.loc[c.complex_no.eq(choice)]
+                d=res.constituents
+                if choice and not d.empty:
+                    d=d.loc[d.complex_no.isin(c.complex_no)] if not c.empty else d.iloc[:0]
+                series=overlay_data(nt if show_nr else None,rt if show_r else None,nm,rm,c,d,res.residual if not choice else res.residual.loc[res.residual.identification.isin(c.get('identification',pd.Series(dtype=str)))])
                 xs=[v for trace,*_ in series if trace is not None for v in trace.data.time_min]; ys=[v for trace,*_ in series if trace is not None for v in trace.data.signal_mau]
                 if xs:
                     fig,xr,yr=chromatogram_view('ss_overlay_axes_'+_hash(fp,exp),data_range(xs),data_range(ys),lambda x,y:cached(overlay_plot, series,x,y))
@@ -227,6 +240,8 @@ def disulfide_page(dataset):
             st.markdown('**Multi-sample SS comparison · relative selected SS MS signal by full BF ID**')
             st.caption('RT-separated groups are summed in this table only. Missing IDs remain blank; separate RT groups are retained in Complexes.')
             _table(matrix,'Multi_sample_SS');combined['Multi_sample_SS']=matrix
+        from bpf_postprocess.ui.ss_statistics_panel import render_statistics
+        render_statistics(combined,results,exp,threshold,_table)
         expected=pd.DataFrame([{'cysteine_1':name(a),'cysteine_2':name(b),'reference_source':structure.get('source_note',''),'sequence_source_experiment':ref_exp} for a,b in bonds]);combined['Expected_bonds']=expected
         combined['Reference_sequences']=pd.DataFrame([dict(chain=c.number,name=c.name,sequence=c.sequence) for c in chains])
         lazy_download(st, 'Download complete Disulfide Mapping Excel',lambda: cached(excel_bytes, combined),'disulfide_mapping.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key='ss_export_all')

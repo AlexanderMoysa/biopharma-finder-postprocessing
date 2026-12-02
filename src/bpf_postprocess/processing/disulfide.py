@@ -119,7 +119,15 @@ def classify(regions, seqs, n, expected):
     elif native: status='Native-compatible — ambiguous connectivity'
     elif len(solutions)==1: status='Unique non-native connectivity'
     else: status='Non-native required — ambiguous connectivity'
+    # Project occurrence-level bonds only for the new non-native evidence fields.
+    # Do NOT credit repeated molecular copies to expected monomer coverage.
+    unexpected=[p-expected for p in projected]
+    required=bool(complete and unexpected and all(unexpected))
+    possible_non_native=set.union(*unexpected) if unexpected else set()
+    forced_non_native=set.intersection(*unexpected) if complete and unexpected else set()
     return dict(status=status,solutions=len(solutions),complete=complete,possible=possible,forced=forced,
+                nonnative_required=required,non_native_possible=possible_non_native,
+                non_native_forced=forced_non_native,
                 native_possible=bool(native) if complete else False,
                 candidate_patterns='; '.join(' + '.join(describe_pair(a,b) for a,b in p) for p in solutions[:30]),
                 repeated=repeated)
@@ -163,11 +171,17 @@ class DisulfideResult:
     coverage: pd.DataFrame
     statistics: pd.DataFrame
     residual: pd.DataFrame
+    connectivity_summary: pd.DataFrame
+    uv_connectivity: pd.DataFrame
+    uv_connectivity_summary: pd.DataFrame
+    nonnative_bonds: pd.DataFrame
 
 
-def analyze_pair(nr, reduced, chains, bonds, *, nr_uv=None, reduced_uv=None, rt_gap=.06):
+def analyze_pair(nr, reduced, chains, bonds, *, nr_uv=None, reduced_uv=None, rt_gap=.06, dominance_threshold=50.):
     """Analyze one explicit pair. Relative MS area is selected SS signal only."""
+    from .ss_statistics import connectivity_category, bond_text, summarize
     expected=validate_expected(chains,bonds)
+    if not math.isfinite(dominance_threshold) or not 0<=dominance_threshold<=100:raise ValueError("Dominance threshold must be 0–100%.")
     if not math.isfinite(rt_gap) or rt_gap<=0:raise ValueError('RT grouping gap must be positive.')
     for frame in (nr,reduced):
         if len(frame[['experiment','raw_file']].drop_duplicates())>1 or frame.component_no.duplicated().any():
@@ -182,7 +196,7 @@ def analyze_pair(nr, reduced, chains, bonds, *, nr_uv=None, reduced_uv=None, rt_
     for row in r.loc[r.ss_count.eq(0)].to_dict('records'):
         regs,seqs=regions_for(row,chains)
         if len(regs)==1 and not re.search(r'GasPhase|\b\d+x\b',str(row.get('identification',''))+' '+str(row.get('modification','')),re.I): rindex.setdefault(tuple(regs[0]),[]).append(row)
-    complexes=[]; constituents=[]; supported={b:[] for b in expected}; unique={b:[] for b in expected}
+    complexes=[]; constituents=[]; component_categories={}; bond_records=[]; supported={b:[] for b in expected}; unique={b:[] for b in expected}
     total=float(ss.ms_area.sum()); all_r_peaks=set(); all_n_peaks=set()
     for _,same in ss.groupby(['identification','modification','peptide_sequence','ss_count'],dropna=False,sort=True):
         # Distinguish RT-separated species, without using RT between preparations.
@@ -195,6 +209,12 @@ def analyze_pair(nr, reduced, chains, bonds, *, nr_uv=None, reduced_uv=None, rt_
             g=same.loc[indexes]; top=g.sort_values('ms_area',ascending=False).iloc[0].to_dict(); nss=int(top['ss_count']); regs,seqs=regions_for(top,chains)
             cid=len(complexes)+1; area=float(g.ms_area.sum())
             cl=classify(regs,seqs,nss,expected) if regs and nss>0 else dict(status='Insufficient evidence — invalid sequence or SS count',solutions=0,complete=True,possible=set(),forced=set(),native_possible=False,candidate_patterns='',repeated=False)
+            category=connectivity_category(cl)
+            component_categories.update({i:category for i in g.component_no})
+            for b in sorted(cl.get('non_native_possible',set())):
+                bond_records.append(dict(complex_no=cid,bond=bond_text(b),
+                    evidence='Required specific bond' if b in cl.get('non_native_forced',set()) else 'Candidate only',
+                    enumeration_complete=cl['complete'],identification=top['identification'],nr_ms_rt_min=top['rt_min'],nr_ms_area=area))
             for b in expected:
                 if cl['complete'] and b in cl['possible'] and not cl['repeated']: supported[b].append(cid)
                 if b in cl['forced']: unique[b].append(cid)
@@ -222,6 +242,11 @@ def analyze_pair(nr, reduced, chains, bonds, *, nr_uv=None, reduced_uv=None, rt_
             ppm=(nm-predicted)/predicted*1e6 if np.isfinite(predicted) and predicted>0 else np.nan
             complexes.append(dict(complex_no=cid,identification=top['identification'],peptide_sequence='/'.join(seqs) or top.get('peptide_sequence',''),modification=top.get('modification',''),ss_count=nss,
                 cysteines=' / '.join(', '.join(f'{reg[0]}:C{reg[1]+i}' for i,a in enumerate(seq) if a=='C') for reg,seq in zip(regs,seqs)),
+                nonnative_category=category,non_native_required=cl.get('nonnative_required',False),
+                repeated_residue_occurrences=cl['repeated'],
+                required_non_native_bonds='; '.join(bond_text(b) for b in sorted(cl.get('non_native_forced',set()))),
+                candidate_non_native_bonds='; '.join(bond_text(b) for b in sorted(cl.get('non_native_possible',set()))),
+                nr_identified_ms_area_pct=100*area/n.ms_area.sum() if n.ms_area.sum()>0 else np.nan,
                 connectivity_status=cl['status'],possible_connectivity_count=cl['solutions'],enumeration_complete=cl['complete'],native_compatible=cl['native_possible'],
                 candidate_connectivities=cl['candidate_patterns'],unique_inferred_bonds='; '.join(f'{a[0]}:C{a[1]}–{b[0]}:C{b[1]}' for a,b in sorted(cl['forced'])),
                 nr_ms_rt_min=top['rt_min'],nr_mono_mass_da=nm,nr_ms_area=area,nr_ss_ms_area_pct=100*area/total if total else np.nan,nr_component_count=len(g),
@@ -236,4 +261,5 @@ def analyze_pair(nr, reduced, chains, bonds, *, nr_uv=None, reduced_uv=None, rt_
         if not peaks:return np.nan
         return sum(peaks[i]['recalculated_uv_area_pct'] for i in nos if peaks[i]['included'])
     metrics=[('Expected bonds',len(expected)),('Uniquely inferred expected bonds',sum(bool(x) for x in unique.values())),('Expected bonds among enumerated candidates',sum(bool(x) for x in supported.values())),('SS complexes (RT groups)',len(c)),('NR SS component count',len(ss)),('NR selected SS MS Area',total),('NR SS fraction of selected identified MS Area (%)',100*total/n.ms_area.sum() if n.ms_area.sum()>0 else np.nan),('Reduced residual SS components',len(residual)),('Reduced residual SS MS Area',float(residual.ms_area.sum())),('NR associated included UV Area (%)',uv_total(all_n_peaks,npk)),('Reduced constituent associated included UV Area (%)',uv_total(all_r_peaks,rpk))]
-    return DisulfideResult(c,d,cov,pd.DataFrame(metrics,columns=['metric','value']),residual)
+    summary,uv,uv_summary,bond_table,extra=summarize(c,component_categories,bond_records,nr_uv,float(n.ms_area.sum()),dominance_threshold)
+    return DisulfideResult(c,d,cov,pd.DataFrame(metrics+extra,columns=['metric','value']),residual,summary,uv,uv_summary,bond_table)
