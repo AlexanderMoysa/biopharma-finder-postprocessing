@@ -1,3 +1,9 @@
+# v0.4.28 — reliable peptide tooltip interaction
+
+- Hit-test apex markers and rendered label bounds independently of Plotly hover arbitration; create tooltip DOM before chart initialization.
+- Click a peak or label to pin its sequence tooltip; click again, elsewhere in the chart, or press Escape with the chart focused to dismiss. Recompute hit targets after zoom/resize. No change to short labels, chemical annotation or analytical calculations.
+- Browser regression exercises actual mouse hover and click inside a sandboxed iframe, including No labels mode. Native Plotly fallback remains text-only on hover.
+
 # v0.4.27 — compact peptide tooltips and analytical methodology
 
 - Preserve short UV labels; hover shows peptide sequence and nonzero MC, modification names/sites and sequence-inferred unique SS links. Ambiguous sites and SS connectivity remain visibly unresolved.

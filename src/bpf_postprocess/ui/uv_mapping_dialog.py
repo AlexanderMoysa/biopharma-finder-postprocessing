@@ -186,7 +186,7 @@ def render_uv_mapping(selected, catalog, dataset, *, rerun_scope):
     cleavage_panel(mc)
     st.markdown('**Annotated UV chromatogram**')
     trace=tm.get(r.trace_id)
-    st.caption('RT and peptide labels above UV apices; shifted labels have leader lines. Hover over a label or apex for the main peptide sequence and modification/SS evidence. Full identifications remain in the table. Use manual RT limits for dense regions.')
+    st.caption('RT and peptide labels above UV apices; shifted labels have leader lines. Hover over a label or apex for the main peptide sequence and modification/SS evidence. Click to keep the tooltip open; click again, click outside a peak, or press Escape to close. Full identifications remain in the table. Use manual RT limits for dense regions.')
     mode=st.radio('Peak annotation',['Main peptide','All identified peptides','No labels','Missed cleavage'],horizontal=True,key='uv_map_label_mode')
     plot_peaks=mc.peaks if mode=='Missed cleavage' else p
     if trace is None: st.info('Raw UV trace missing; integration mapping is available but no chromatogram can be drawn.')

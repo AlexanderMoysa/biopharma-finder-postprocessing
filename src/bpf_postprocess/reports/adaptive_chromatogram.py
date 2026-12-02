@@ -23,7 +23,7 @@ def adaptive_chromatogram_html(fig):
         else:
             data.append(t)
         if meta.get("peptide_tooltips") and t.name and t.name.startswith("Peak ") and t.customdata is not None:
-            data[-1].update(hoverinfo="none",hovertemplate=None)
+            data[-1].update(hoverinfo="skip",hovertemplate=None)
     out=go.Figure(data=data,layout=out.layout,frames=out.frames)
     # The iframe (or standalone browser window) supplies the actual size.
     out.update_layout(width=None,height=None,autosize=True)
@@ -38,5 +38,5 @@ def adaptive_chromatogram_html(fig):
 #bpf-tools button{cursor:pointer;border:1px solid #bbb;background:white;color:#222;border-radius:4px;padding:3px 8px}
 #bpf-plot{height:100%;min-height:0;min-width:0}#bpf-plot>div{height:100%;width:100%}
 #bpf-peptide-tooltip{position:fixed;z-index:10000;pointer-events:none;display:none;background:#fff;color:#202020;border:1px solid #aaa;border-radius:6px;box-shadow:0 3px 12px #0003;padding:8px;max-width:min(500px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:hidden;font:12px Arial,sans-serif;overflow-wrap:anywhere}
-#bpf-peptide-tooltip svg{display:block;max-width:100%;height:auto}.bpf-peptide-title{font-size:11px;font-weight:600;margin-bottom:3px}.bpf-peptide-note{font-size:11px;margin-top:3px}.bpf-peptide-seq{font:600 13px monospace;overflow-wrap:anywhere}
-</style></head><body><main id="bpf-root"><div id="bpf-tools"><span id="bpf-status" role="status">Measuring peak labels…</span><button id="bpf-fullscreen" type="button">Fullscreen</button></div><div id="bpf-plot">'''+plot+'''</div><div id="bpf-peptide-tooltip" role="tooltip"></div></main></body></html>'''
+#bpf-peptide-tooltip[data-pinned="true"]{border-color:#7c3aed}#bpf-peptide-tooltip svg{display:block;max-width:100%;height:auto}.bpf-peptide-title{font-size:11px;font-weight:600;margin-bottom:3px}.bpf-peptide-note{font-size:11px;margin-top:3px}.bpf-peptide-seq{font:600 13px monospace;overflow-wrap:anywhere}
+</style></head><body><main id="bpf-root"><div id="bpf-tools"><span id="bpf-status" role="status">Measuring peak labels…</span><button id="bpf-fullscreen" type="button">Fullscreen</button></div><div id="bpf-peptide-tooltip" role="tooltip"></div><div id="bpf-plot">'''+plot+'''</div></main></body></html>'''

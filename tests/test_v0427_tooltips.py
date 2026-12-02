@@ -60,7 +60,7 @@ def test_marker_and_annotation_share_payload_even_without_labels():
         assert list(fig.data[1].customdata)==['1']
         assert 'RGFFYTPKTRR' in fig.data[1].text[0]
         html=adaptive_chromatogram_html(fig)
-        assert 'bpf-peptide-tooltip' in html and 'plotly_hover' in html
+        assert 'bpf-peptide-tooltip' in html and 'pointerup' in html
         if mode=='Main peptide':assert fig.layout.meta['adaptive_peak_labels']['peaks'][0]['tooltip_key']=='1'
         else:assert not fig.layout.meta['adaptive_peak_labels']['peaks']
 
