@@ -51,7 +51,7 @@ from bpf_postprocess.reports.exports import (
 
 st.set_page_config(page_title="BioPharma Finder Post-processing", layout="wide", page_icon="🧪")
 st.title("BioPharma Finder · Peptide Mapping")
-st.caption("v0.4.30 · Local analysis · multiple experiments and RAW runs")
+st.caption("v0.4.31 · Local analysis · multiple experiments and RAW runs")
 st.markdown(section_css(), unsafe_allow_html=True)
 st.markdown(mapping_button_css(), unsafe_allow_html=True)
 
@@ -573,6 +573,7 @@ with st.container(key="bpf_main_analysis"):
                  "RT/mz/charge/confidence refer to the dominant-area component in each run; "
                  "the detailed per-component table is downloadable above. "
                  "Fold change is not normalized for injection or digestion efficiency.")
+        level = st.radio("Comparison level", ["Individual RAW files", "Sample means", "Group means"], horizontal=True, key="rep_cmp_level_ms")
         st.write("**Wide comparison — one row per peptide.** Every MS Area, RT, "
                  "Delta, Fold and Change (%) column is labeled with its RAW file; "
                  "the reference is marked **[REFERENCE]**. "
@@ -583,8 +584,14 @@ with st.container(key="bpf_main_analysis"):
             section_title("Multi-sample comparison", "comparison")
             st.write("**Choose peptides to include**; all checked initially. "
                      "Excluded peptides can be rechecked here at any time.")
-            peptide_table_editor(comparison_labeled_candidates,"multi_sample",height=390)
-            downloads(comparison_labeled, "reference_comparison_by_raw", title="RAW-labeled comparison")
+            if level == "Individual RAW files":
+                peptide_table_editor(comparison_labeled_candidates,"multi_sample",height=390)
+                downloads(comparison_labeled, "reference_comparison_by_raw", title="RAW-labeled comparison")
+            else:
+                from bpf_postprocess.ui.cleavage_panel import reveal
+                if reveal("Individual RAW comparison · edit peptide selection", "ms_rep_raw_editor"):
+                    peptide_table_editor(comparison_labeled_candidates,"multi_sample",height=390)
+                    downloads(comparison_labeled, "reference_comparison_by_raw", title="RAW-labeled comparison")
             st.caption("Maps use **only applied selections** and build one protein coverage map "
                        "per chosen RAW. No unselected peptides contribute.")
             if st.button(MAPPING_BUTTON_LABEL, key="mapping_open_multi_sample",
@@ -593,53 +600,64 @@ with st.container(key="bpf_main_analysis"):
             st.button("Merging UV and MS data", key="uv_mapping_open_multi_sample",
                       disabled=comparison_catalog.empty, on_click=set_mapping_view, args=("page",))
             st.button("Disulfide Mapping", key="ss_open_multi_sample", on_click=open_disulfide)
-        with st.expander("Detailed long-format table (one peptide × comparison RAW)"):
-            st.caption("The reference_run and comparison_run columns explicitly identify both files "
-                       "for every row; useful for sorting, statistics and software import.")
-            show_table(comparison_summary, table_id="comparison_summary", width="stretch", hide_index=True, height=320)
-            downloads(comparison_summary, "selected_reference_comparison", title="Long reference comparison")
-        columns = [c for c in comparison_matrix.columns if c != "feature"]
-        if not comparison_matrix.empty and len(columns) >= 2:
-            st.write("**Heatmap** — log10(MS Area + 1) for the selected RAW runs only. "
-                     "Missing identifications remain missing, not zero.")
-            heatmap = comparison_matrix.set_index("feature")[columns]
-            heatmap = heatmap.loc[heatmap.notna().sum(axis=1).sort_values(ascending=False).index]
-            import numpy as np
-            heatmap_log = np.log10(heatmap.clip(lower=0) + 1)
-            heat = px.imshow(heatmap_log, aspect="auto", color_continuous_scale="Viridis",
-                             labels={"x": "RAW run", "y": "Identification", "color": "log10(Area+1)"})
-            heat.update_layout(height=min(1100, max(350, 22 * len(heatmap_log))))
-            chart(st,heat,"area_heatmap",width="stretch")
-            lazy_download(st, "⬇ Heatmap HTML", lambda: cached(plotly_html_bytes, heat),
-                               "area_heatmap.html", "text/html")
-            ha, hb = st.columns(2)
-            with ha:
-                lazy_download(st, "⬇ Heatmap PNG", lambda: cached(heatmap_figure_bytes, comparison_matrix, "png"),
-                                   "area_heatmap.png", "image/png")
-            with hb:
-                lazy_download(st, "⬇ Heatmap SVG", lambda: cached(heatmap_figure_bytes, comparison_matrix, "svg"),
-                                   "area_heatmap.svg", "image/svg+xml")
-            downloads(comparison_matrix, "selected_heatmap_source_areas", title="Heatmap data")
-        st.write("**Replicate statistics** — based only on your selected RAW runs; "
-                 "n=1 has undefined SD and RSD%.")
-        group_by = st.radio("Group replicates by", ["sample", "sample_group"],
-                            format_func=lambda x: "Sample ID" if x == "sample" else "Group (DS/DP/stressed/control)",
-                            horizontal=True,key="analysis_group_by")
-        stats = cached(replicate_statistics, comparison_data, by=group_by)
-        show_table(stats, table_id="replicate_statistics", width="stretch", hide_index=True, height=300)
-        downloads(stats, "selected_replicate_stats", title="Replicate statistics")
-        if not comparison_areas.empty:
-            chosen_feature = st.selectbox("Peptide for grouped comparison",
-                                          sorted(comparison_areas["feature"].unique()), key="group_feature")
-            group_data = comparison_areas.loc[comparison_areas["feature"] == chosen_feature].copy()
-            groupfig = px.bar(group_data, x="sample", y="ms_area", color="preparation", barmode="group",
-                              hover_data=["raw_file", "experiment"], title=chosen_feature)
-            chart(st,groupfig,"peptide_area",width="stretch")
-            lazy_download(st, "⬇ Grouped plot PNG", lambda: cached(simple_bar_figure_bytes, 
-                group_data, "raw_file", "ms_area", "Grouped peptide areas", "png"),
-                "grouped_peptide_areas.png", "image/png")
-            lazy_download(st, "⬇ Grouped plot HTML", lambda: cached(plotly_html_bytes, groupfig),
-                               "grouped_peptide_areas.html", "text/html")
+        if level != "Individual RAW files":
+            st.markdown("**Replicate-level comparison**")
+            from bpf_postprocess.processing.replicate_comparison import ms_observations
+            from bpf_postprocess.ui.replicate_panel import render_replicate_panel
+            quantitation = st.radio("Quantitation", ["Relative MS Area (%)", "Absolute MS Area"], horizontal=True, key="rep_cmp_quantity_ms")
+            if selected_run_ids:
+                obs = cached(ms_observations, comparison_data)
+                obs = obs.assign(value=obs.relative_ms_area_pct) if quantitation == "Relative MS Area (%)" else obs
+                st.caption("Relative MS Area uses each RAW's sum of selected identified finite nonnegative MS areas. It is not molar abundance. Applied peptide exclusions change this denominator.")
+                render_replicate_panel(obs, comparison_catalog.loc[comparison_catalog.run.isin(selected_run_ids)], level, quantitation, "ms", comparison_reference)
+        if level == "Individual RAW files":
+            with st.expander("Detailed long-format table (one peptide × comparison RAW)"):
+                st.caption("The reference_run and comparison_run columns explicitly identify both files "
+                           "for every row; useful for sorting, statistics and software import.")
+                show_table(comparison_summary, table_id="comparison_summary", width="stretch", hide_index=True, height=320)
+                downloads(comparison_summary, "selected_reference_comparison", title="Long reference comparison")
+            columns = [c for c in comparison_matrix.columns if c != "feature"]
+            if not comparison_matrix.empty and len(columns) >= 2:
+                st.write("**Heatmap** — log10(MS Area + 1) for the selected RAW runs only. "
+                         "Missing identifications remain missing, not zero.")
+                heatmap = comparison_matrix.set_index("feature")[columns]
+                heatmap = heatmap.loc[heatmap.notna().sum(axis=1).sort_values(ascending=False).index]
+                import numpy as np
+                heatmap_log = np.log10(heatmap.clip(lower=0) + 1)
+                heat = px.imshow(heatmap_log, aspect="auto", color_continuous_scale="Viridis",
+                                 labels={"x": "RAW run", "y": "Identification", "color": "log10(Area+1)"})
+                heat.update_layout(height=min(1100, max(350, 22 * len(heatmap_log))))
+                chart(st,heat,"area_heatmap",width="stretch")
+                lazy_download(st, "⬇ Heatmap HTML", lambda: cached(plotly_html_bytes, heat),
+                                   "area_heatmap.html", "text/html")
+                ha, hb = st.columns(2)
+                with ha:
+                    lazy_download(st, "⬇ Heatmap PNG", lambda: cached(heatmap_figure_bytes, comparison_matrix, "png"),
+                                       "area_heatmap.png", "image/png")
+                with hb:
+                    lazy_download(st, "⬇ Heatmap SVG", lambda: cached(heatmap_figure_bytes, comparison_matrix, "svg"),
+                                       "area_heatmap.svg", "image/svg+xml")
+                downloads(comparison_matrix, "selected_heatmap_source_areas", title="Heatmap data")
+            st.write("**Replicate statistics (run-weighted)** — based only on your selected RAW runs; "
+                     "n=1 has undefined SD and RSD%.")
+            group_by = st.radio("Group replicates by", ["sample", "sample_group"],
+                                format_func=lambda x: "Sample ID" if x == "sample" else "Group (DS/DP/stressed/control)",
+                                horizontal=True,key="analysis_group_by")
+            stats = cached(replicate_statistics, comparison_data, by=group_by)
+            show_table(stats, table_id="replicate_statistics", width="stretch", hide_index=True, height=300)
+            downloads(stats, "selected_replicate_stats", title="Replicate statistics")
+            if not comparison_areas.empty:
+                chosen_feature = st.selectbox("Peptide for grouped comparison",
+                                              sorted(comparison_areas["feature"].unique()), key="group_feature")
+                group_data = comparison_areas.loc[comparison_areas["feature"] == chosen_feature].copy()
+                groupfig = px.bar(group_data, x="sample", y="ms_area", color="preparation", barmode="group",
+                                  hover_data=["raw_file", "experiment"], title=chosen_feature)
+                chart(st,groupfig,"peptide_area",width="stretch")
+                lazy_download(st, "⬇ Grouped plot PNG", lambda: cached(simple_bar_figure_bytes, 
+                    group_data, "raw_file", "ms_area", "Grouped peptide areas", "png"),
+                    "grouped_peptide_areas.png", "image/png")
+                lazy_download(st, "⬇ Grouped plot HTML", lambda: cached(plotly_html_bytes, groupfig),
+                                   "grouped_peptide_areas.html", "text/html")
 
     elif module == "Modifications":
         st.write("BF modification labels and MS Area per RAW run. The native PMF reader derives most labels and "

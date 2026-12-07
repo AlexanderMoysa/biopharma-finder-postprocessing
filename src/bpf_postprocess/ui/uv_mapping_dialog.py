@@ -262,6 +262,13 @@ def render_uv_mapping(selected, catalog, dataset, *, rerun_scope):
                     meta.append(dict(run=label(k),sample=row.sample,sample_group=row.sample_group,digest_method=method))
                 return cached(compare_cleavage,results,pd.DataFrame(meta))
             if st.session_state.get('uv_cmp_statistics_visible_'+scope,False):
+                st.markdown('**Replicate-level UV comparison**')
+                level=st.radio('Comparison level',['Individual RAW files','Sample means','Group means'],horizontal=True,key='rep_cmp_level_uv')
+                if level!='Individual RAW files':
+                    from bpf_postprocess.processing.replicate_comparison import uv_observations
+                    from bpf_postprocess.ui.replicate_panel import render_replicate_panel
+                    uv_meta=pd.DataFrame([dict(run=label(k),sample=options[k][2].sample,sample_group=options[k][2].sample_group,preparation=options[k][2].preparation) for k in [ref,*targets]])
+                    render_replicate_panel(cached(uv_observations,long,label(ref)),uv_meta,level,'Relative UV Area (%)','uv_'+scope,label(ref))
                 comparison_panel(*mc_comparison(),scope)
                 if reveal('Extended Analysis · modification comparison','ptm_comparison_'+scope):
                     modification_comparison_panel(mc_runs(),scope)

@@ -5,7 +5,7 @@
 #>
 param(
     [string]$Repository = 'https://github.com/AlexanderMoysa/biopharma-finder-postprocessing.git',
-    [string]$Branch = 'release/v0.4.30',
+    [string]$Branch = 'release/v0.4.31',
     [switch]$IncludeReferenceFixtures
 )
 $ErrorActionPreference = 'Stop'
@@ -33,7 +33,7 @@ try {
         if (Test-Path $fixtures) { Remove-Item -Recurse -Force $fixtures }
         Write-Warning 'Experimental reference fixtures omitted. Use -IncludeReferenceFixtures only after reviewing disclosure permissions; fixture-dependent tests may need local files.'
     }
-    foreach ($file in @('README.md','pyproject.toml','.gitignore','publish_to_github.ps1','publish_release.ps1','RELEASE_NOTES.md')) {
+    foreach ($file in @('README.md','pyproject.toml','.gitignore','publish_to_github.ps1','publish_release.ps1','RELEASE_NOTES.md','Install.bat','Start.bat')) {
         Copy-Item (Join-Path $source $file) (Join-Path $dest $file) -Force
     }
     $settings = Join-Path $dest '.streamlit'
@@ -41,7 +41,7 @@ try {
     Copy-Item (Join-Path $source '.streamlit/config.toml') (Join-Path $settings 'config.toml') -Force
     Invoke-Git add -A
     Invoke-Git diff --cached --stat
-    Invoke-Git commit -m 'Release v0.4.30: non-native disulfide diagnostics and comparison'
+    Invoke-Git commit -m 'Release v0.4.31: replicate comparisons'
     Invoke-Git push -u origin $Branch
     Write-Host "Published $Branch. Review and merge it into main on GitHub."
     Write-Host "Working copy: $dest"

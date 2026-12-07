@@ -1,3 +1,10 @@
+# v0.4.31 — replicate comparisons
+
+- Retain individual RAW comparison; add Sample means and Group means with equal weighting of independent Sample IDs, absolute or RAW-normalized relative MS area, SD/RSD, contributing and expected n, and reference-group differences.
+- Include UV matched peak areas (including the reference RAW) and per-pair non-native SS metrics / SS peptide relative signal. Keep preparations separate. Missing values remain missing, not zero.
+- Plot real independent unit values with mean ± SD; export CSV, XLSX, PNG, SVG and HTML on request. Project widget state persists; existing analytical calculations remain unchanged.
+- Add Windows Install.bat and Start.bat; Python is still required, VS Code is not.
+
 # v0.4.30 — non-native disulfide statistics
 
 - Classify obligatory non-native SS connectivity, including repeated peptide homodimers, without changing expected bond coverage.

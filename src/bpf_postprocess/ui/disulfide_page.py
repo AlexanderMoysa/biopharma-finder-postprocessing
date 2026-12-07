@@ -242,6 +242,23 @@ def disulfide_page(dataset):
             _table(matrix,'Multi_sample_SS');combined['Multi_sample_SS']=matrix
         from bpf_postprocess.ui.ss_statistics_panel import render_statistics
         render_statistics(combined,results,exp,threshold,_table)
+        st.markdown('**Replicate-level disulfide comparison**')
+        level=st.radio('Comparison level',['Individual RAW files','Sample means','Group means'],horizontal=True,key='rep_cmp_level_ss')
+        if level!='Individual RAW files':
+            from bpf_postprocess.processing.replicate_comparison import ss_observations
+            from bpf_postprocess.ui.replicate_panel import render_replicate_panel
+            metric=st.radio('SS quantitation',['Non-native SS metrics (%)','SS peptide relative MS Area (%)'],horizontal=True,key='rep_cmp_quantity_ss')
+            meta=[]
+            for experiment,nr_raw,r_raw in pairs:
+                if experiment not in results:continue
+                row=labels.loc[labels.experiment.eq(experiment)&labels.raw_file.eq(nr_raw)].iloc[0]
+                rlabel=labels.loc[labels.experiment.eq(experiment)&labels.raw_file.eq(r_raw)].iloc[0]
+                if any(str(row.get(k,''))!=str(rlabel.get(k,'')) for k in ('sample','sample_group','replicate')):
+                    st.warning(f'{experiment}: paired RAW labels differ. Check sample/group/replicate assignment; group comparison uses NR labels.')
+                meta.append(dict(run=experiment,sample=row['sample'],sample_group=row['sample_group'],preparation='Non-reduced'))
+            st.caption('Pair metadata use the Non-reduced RAW labels. Only successfully analyzed pairs are included; one pair per BF experiment. UV metrics need confirmed UV alignment.')
+            render_replicate_panel(cached(ss_observations,combined['Statistics'],combined['Complexes'],metric),pd.DataFrame(meta),level,metric,'ss',exp)
+
         expected=pd.DataFrame([{'cysteine_1':name(a),'cysteine_2':name(b),'reference_source':structure.get('source_note',''),'sequence_source_experiment':ref_exp} for a,b in bonds]);combined['Expected_bonds']=expected
         combined['Reference_sequences']=pd.DataFrame([dict(chain=c.number,name=c.name,sequence=c.sequence) for c in chains])
         lazy_download(st, 'Download complete Disulfide Mapping Excel',lambda: cached(excel_bytes, combined),'disulfide_mapping.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key='ss_export_all')
