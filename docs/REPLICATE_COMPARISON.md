@@ -25,3 +25,7 @@ New workbook: Comparison, Statistics, Independent_units, RAW_observations, Selec
 ## Windows launch
 
 Install Python (3.12 recommended; project requires >=3.10), extract complete ZIP, double-click Install.bat once, then Start.bat. Internet access is needed for dependency installation. Start.bat runs Streamlit on localhost without VS Code. Windows batch launchers have not been tested on a Windows machine in the build environment.
+
+## Plot labeling (v0.4.34)
+
+UV replicate plots default to RT order and all reference peaks for new selections. Choose Peak order (Retention time or Mean area), Select all peaks, and Peak label orientation (Wrapped, 45°, 90°). Titles identify Reduced or Non-reduced. The asterisk denotes a different or missing main MS ID in at least one matched RAW, not a confirmed change of chemical structure. The UV_ID_review worksheet and RAW_observations retain the actual labels. Quantitation remains UV peak area; the reference label is not a consensus peptide assignment.

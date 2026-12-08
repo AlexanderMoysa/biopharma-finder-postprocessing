@@ -1,3 +1,10 @@
+# v0.4.34 — Correct UV replicate plot labeling
+
+- Default UV plot order is retention time, with optional mean-area ordering. Show all matched reference peaks by default for a fresh selection; retain existing selections and provide Select all peaks / Clear plot selection.
+- Wrap full labels, explicitly display all ticks with overflow allowance, use automatic margins and offer horizontal / 45° / 90° orientation. Apply the same feature order, preparation title and identification markers to PNG, SVG and HTML exports. Show visible error bars and observed/expected n on bars with incomplete data.
+- UV tick annotations are explicitly the reference RAW's main MS ID, not a common identification across replicates. Mark differing or missing matched RAW IDs with an asterisk, show each group's observed RAW IDs in hover, and export a UV_ID_review sheet. Unidentified reference peaks are explicit. Matching, areas, confidence, normalization and statistical algorithms are unchanged.
+- Show a replicate-specific description instead of the individual-RAW description in the group/sample modes.
+
 # v0.4.33 — Mapping batch export progress and diagnostics
 
 - Show the number of RAW files and maps before export, synchronous per-RAW coverage and rendering progress, archive size and completion status. Report skipped files and contextual export errors; discard previous prepared archives when analysis inputs or format change.

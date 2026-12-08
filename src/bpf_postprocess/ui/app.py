@@ -51,7 +51,7 @@ from bpf_postprocess.reports.exports import (
 
 st.set_page_config(page_title="BioPharma Finder Post-processing", layout="wide", page_icon="🧪")
 st.title("BioPharma Finder · Peptide Mapping")
-st.caption("v0.4.33 · Local analysis · multiple experiments and RAW runs")
+st.caption("v0.4.34 · Local analysis · multiple experiments and RAW runs")
 st.markdown(section_css(), unsafe_allow_html=True)
 st.markdown(mapping_button_css(), unsafe_allow_html=True)
 
@@ -574,10 +574,13 @@ with st.container(key="bpf_main_analysis"):
                  "the detailed per-component table is downloadable above. "
                  "Fold change is not normalized for injection or digestion efficiency.")
         level = st.radio("Comparison level", ["Individual RAW files", "Sample means", "Group means"], horizontal=True, key="rep_cmp_level_ms")
-        st.write("**Wide comparison — one row per peptide.** Every MS Area, RT, "
-                 "Delta, Fold and Change (%) column is labeled with its RAW file; "
-                 "the reference is marked **[REFERENCE]**. "
-                 "Each additional RAW adds its own columns without mixing samples.")
+        if level == "Individual RAW files":
+            st.write("**Wide comparison — one row per peptide.** Every MS Area, RT, "
+                     "Delta, Fold and Change (%) column is labeled with its RAW file; "
+                     "the reference is marked **[REFERENCE]**. "
+                     "Each additional RAW adds its own columns without mixing samples.")
+        else:
+            st.write("**Replicate-level comparison — one row per peptide.** Group means weight each independent Sample ID equally; Sample means average RAW injections. See the mean, SD, RSD and observed/expected n below.")
         if comparison_reference is None or not comparison_targets:
             st.info("Select a reference and one or more comparison RAW runs in section 3.")
         with st.container(border=True, key="multiplesample_comparison_panel"):

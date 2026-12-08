@@ -100,8 +100,8 @@ def reference_matrix(result,reference):
 
 def uv_observations(long, reference_run):
     from .uv_comparison import MATCHED
-    d=long.loc[long.status.eq(MATCHED),['target_run','reference_uv_peak_no','target_recalculated_uv_area_pct']].rename(columns={'target_run':'run','target_recalculated_uv_area_pct':'value'})
-    ref=long.loc[long.reference_included.eq(True)&long.reference_uv_peak_no.notna()&~long.status.eq('Invalid reference UV peak'),['reference_uv_peak_no','reference_recalculated_uv_area_pct']].drop_duplicates('reference_uv_peak_no').rename(columns={'reference_recalculated_uv_area_pct':'value'}).assign(run=reference_run)
+    d=long.loc[long.status.eq(MATCHED),['target_run','reference_uv_peak_no','target_recalculated_uv_area_pct','target_main_ms_label']].rename(columns={'target_run':'run','target_recalculated_uv_area_pct':'value','target_main_ms_label':'main_ms_label'})
+    ref=long.loc[long.reference_included.eq(True)&long.reference_uv_peak_no.notna()&~long.status.eq('Invalid reference UV peak'),['reference_uv_peak_no','reference_recalculated_uv_area_pct','reference_main_ms_label']].drop_duplicates('reference_uv_peak_no').rename(columns={'reference_recalculated_uv_area_pct':'value','reference_main_ms_label':'main_ms_label'}).assign(run=reference_run)
     out=pd.concat([d,ref],ignore_index=True)
     info=long.loc[long.reference_uv_peak_no.notna(),['reference_uv_peak_no','reference_uv_rt_min','reference_main_ms_label']].drop_duplicates('reference_uv_peak_no').set_index('reference_uv_peak_no')
     def peak_label(no):
@@ -109,7 +109,9 @@ def uv_observations(long, reference_run):
         label=f' · {r.reference_main_ms_label}' if pd.notna(r.reference_main_ms_label) and r.reference_main_ms_label else ''
         return f'UV peak {int(no)}'+rt+label
     out['feature']=out.reference_uv_peak_no.map(peak_label)
-    return out[['run','feature','value']]
+    out['reference_main_ms_label']=out.reference_uv_peak_no.map(info.reference_main_ms_label)
+    out['reference_uv_rt_min']=out.reference_uv_peak_no.map(info.reference_uv_rt_min)
+    return out[['run','feature','value','reference_uv_peak_no','reference_uv_rt_min','reference_main_ms_label','main_ms_label']]
 
 
 def ss_observations(statistics, complexes, metric):
