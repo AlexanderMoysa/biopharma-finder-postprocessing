@@ -1,5 +1,7 @@
 # BioPharma Finder Post-processing
 
+**Version 0.4.33** — visible RAW-by-RAW sequence coverage ZIP export progress, completion and errors; optional PNG-only batch export with all tables. Full-format default retained.
+
 **Version 0.4.32** — support strictly grouped US and European Chromeleon numeric formats for UV TXT and integration text cells. Retains v0.4.31 features: hierarchical sample/group comparisons for MS, UV and disulfide replicates, relative MS area per RAW, observed points and Mean ± SD plots, complete comparison workbook. Windows double-click installation/start launchers. See [Replicate comparison](docs/REPLICATE_COMPARISON.md).
 
 **Version 0.4.30** — non-native disulfide evidence, dominant UV attribution and multi-experiment comparison. See [Non-native SS statistics](docs/NON_NATIVE_SS.md).

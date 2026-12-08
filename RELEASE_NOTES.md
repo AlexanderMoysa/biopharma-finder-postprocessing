@@ -1,3 +1,9 @@
+# v0.4.33 — Mapping batch export progress and diagnostics
+
+- Show the number of RAW files and maps before export, synchronous per-RAW coverage and rendering progress, archive size and completion status. Report skipped files and contextual export errors; discard previous prepared archives when analysis inputs or format change.
+- Keep full PNG/SVG/PDF export as default; offer PNG-only export with the same full CSV and Excel results. Reuse each rendered coverage figure across formats and construct report tables once. Analytical calculations unchanged.
+- An export rendering failure does not expose a partial ZIP as a completed archive.
+
 # v0.4.32 — Chromeleon regional number formatting
 
 - Accept conventional mixed thousands/decimal separators (`1,074.691765`, `1.074,691765`) in UV trace and integration numeric cells without changing the numeric value. Retain decimal comma/dot and space grouping behavior; reject malformed mixed grouping.

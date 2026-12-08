@@ -5,6 +5,7 @@ from bpf_postprocess.ui.performance import cached
 from bpf_postprocess.ui.performance import lazy_download
 
 import hashlib
+import pickle
 import re
 
 import pandas as pd
@@ -210,8 +211,6 @@ def open_mapping_dialog(
                         file_name="combined_sequence_coverage.xlsx",
                         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     with st.expander("Batch export: RAW files available under global filters",expanded=False):
-        selection_fields=[c for c in ('experiment','raw_file','component_no','identification','ms_area','rt_min')
-                          if c in scoped.columns]
         # Keep selection state per experiment. Other experiments use their own
         # saved selection (if present), otherwise the target-name default.
         batch_plans = {}
@@ -228,35 +227,59 @@ def open_mapping_dialog(
                 f"map_proteins_{epoch}_{candidate_exp}",default_mapping_proteins(refs))
             chosen = [c.number for c in refs if c.number in chosen]
             batch_plans[candidate_exp] = (refs, chosen)
-        selection_signature=hashlib.sha1(("|".join(available)+"|"+
-            scoped[selection_fields].to_csv(index=False)+"|"+
-            repr(batch_plans)+"|"+
-            repr(settings)+"|"+str(residues_per_row)+"|"+str(epoch)).encode()).hexdigest()
+        format_choice=st.radio('Batch image formats', ['PNG, SVG and PDF (complete)', 'PNG only (faster)'],
+                               horizontal=True,key='map_setting_batch_formats')
+        formats=('png',) if format_choice.startswith('PNG only') else ('png','svg','pdf')
+        selection_signature=hashlib.sha256(pickle.dumps((available,scoped,batch_plans,settings,
+                                                         residues_per_row,epoch,formats),protocol=5)).hexdigest()
         if st.session_state.get("prepared_mapping_signature") != selection_signature:
             st.session_state.pop("prepared_selected_mapping_zip",None)
+            st.session_state.pop("prepared_mapping_summary",None)
             st.session_state["prepared_mapping_signature"] = selection_signature
-        st.caption("The ZIP contains **both compact and detailed** PNG, SVG and PDF maps, "
-                   "CSV tables and an Excel workbook per filtered RAW. "
-                   "Coverage uses only applied peptide selections and these mapping parameters, "
-                   "not all imported peptides. Each experiment uses its own protein selection or the target default.")
+        st.caption(f"{len(available)} RAW files · {len(available)*2*len(formats)} maps · compact and detailed · "
+                   "CSV tables and one Excel workbook per RAW. Only applied selections and current mapping parameters are used.")
         if st.button("Prepare ZIP for selected RAW files",key="prepare_mapping_zip"):
-            batch=[]
-            for candidate in available:
-                candidate_exp=candidate.split(' / ',1)[0]
-                refs, chosen = batch_plans[candidate_exp]
-                if not refs or not chosen:
-                    st.warning(f"Skipped {candidate}: missing reference or no proteins selected")
-                    continue
-                try:
-                    batch.append(cached(calculate_coverage, scoped,candidate,refs,selected_protein_numbers=chosen,**settings))
-                except ValueError as exc:
-                    st.warning(f"Skipped {candidate}: {exc}")
-            if batch:
-                st.session_state["prepared_selected_mapping_zip"] = mapping_package(
-                    batch,residues_per_row=residues_per_row)
+            st.session_state.pop("prepared_selected_mapping_zip",None)
+            st.session_state.pop("prepared_mapping_summary",None)
+            bar=st.progress(0.,text='Preparing sequence coverage reports…')
+            batch=[]; skipped=[]
+            try:
+                for i,candidate in enumerate(available):
+                    bar.progress(.25*i/len(available),text=f'Coverage {i+1}/{len(available)} · {candidate}')
+                    candidate_exp=candidate.split(' / ',1)[0]
+                    refs, chosen = batch_plans[candidate_exp]
+                    if not refs or not chosen:
+                        skipped.append(f'{candidate}: missing reference or no proteins selected')
+                        continue
+                    try:
+                        batch.append(cached(calculate_coverage, scoped,candidate,refs,selected_protein_numbers=chosen,**settings))
+                    except ValueError as exc:
+                        skipped.append(f'{candidate}: {exc}')
+                    except Exception as exc:
+                        raise RuntimeError(f'{candidate}: coverage calculation failed: {exc}') from exc
+                if not batch:
+                    for item in skipped: st.warning('Skipped '+item)
+                    st.error('No RAW reports could be prepared. Check protein references and the selected files.')
+                else:
+                    def update(done,total,label):
+                        bar.progress(.25+.75*done/total,text=label)
+                    payload=mapping_package(batch,residues_per_row=residues_per_row,formats=formats,progress=update)
+                    st.session_state["prepared_selected_mapping_zip"] = payload
+                    st.session_state["prepared_mapping_summary"] = (len(batch),len(available),skipped)
+            except Exception as exc:
+                st.error(f'Cannot prepare mapping ZIP: {exc}')
+            finally:
+                bar.empty()
         if st.session_state.get("prepared_selected_mapping_zip"):
+            payload=st.session_state["prepared_selected_mapping_zip"]
+            exported,requested,skipped=st.session_state.get("prepared_mapping_summary",(len(available),len(available),[]))
+            message=f'ZIP ready · {exported}/{requested} RAW files · {len(payload)/1024**2:.2f} MiB'
+            if skipped:
+                st.warning(message+' · incomplete export; skipped RAWs: '+'; '.join(skipped))
+            else:
+                st.success(message)
             st.download_button("⬇ Download selected RAW maps ZIP",
-                               data=st.session_state["prepared_selected_mapping_zip"],
+                               data=payload,
                                file_name="selected_raw_sequence_coverage_maps.zip",mime="application/zip",
                                key="download_mapping_batch_zip", on_click='ignore')
     st.caption("Only selected peptide components in the chosen RAW are used. Reconstructed BF quantitation "

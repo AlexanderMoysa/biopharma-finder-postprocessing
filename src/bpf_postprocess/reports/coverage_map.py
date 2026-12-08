@@ -214,9 +214,11 @@ def coverage_figure_bytes(report: CoverageResult, ext: str='png', residues_per_r
         raise ValueError('Supported exports: png, svg, pdf')
     fig=build_coverage_figure(report,residues_per_row=residues_per_row,view_mode=view_mode)
     stream=io.BytesIO()
-    fig.savefig(stream,format=ext,dpi=190,facecolor='white',bbox_inches='tight')
-    plt.close(fig)
-    return stream.getvalue()
+    try:
+        fig.savefig(stream,format=ext,dpi=190,facecolor='white',bbox_inches='tight')
+        return stream.getvalue()
+    finally:
+        plt.close(fig)
 
 
 def report_tables(report: CoverageResult) -> dict[str,object]:
@@ -242,17 +244,52 @@ def report_tables(report: CoverageResult) -> dict[str,object]:
             'Parameters':pd.DataFrame([params]), 'Warnings':pd.DataFrame({'warning':report.warnings})}
 
 
-def mapping_package(reports: list[CoverageResult], *, residues_per_row: int=50) -> bytes:
-    """A ZIP of plots/results for each selected RAW, never all imported RAWs."""
+def mapping_package(reports: list[CoverageResult], *, residues_per_row: int=50,
+                    formats=('png','svg','pdf'), progress=None) -> bytes:
+    """Export both views and complete tables. Optional synchronous progress callback.
+
+    Callback receives (completed work units, total work units, description).
+    Build each view once, reuse it for the requested image formats. An error
+    aborts the archive rather than presenting an incomplete ZIP as complete.
+    """
+    formats=tuple(dict.fromkeys(formats))
+    if not formats or any(ext not in ('png','svg','pdf') for ext in formats):
+        raise ValueError('Select supported mapping formats: png, svg, pdf')
+    if not reports:
+        raise ValueError('No valid RAW reports to export')
     out=io.BytesIO()
+    total=len(reports)*(2*len(formats)+1)
+    completed=0
+    def notify(label):
+        if progress is not None: progress(completed,total,label)
     with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as bundle:
         for i,report in enumerate(reports,1):
             directory=re.sub(r'[^A-Za-z0-9_.-]+', '_', f'raw_{i:02d}_{report.experiment}_{report.raw_file}')
-            for mode in ('compact','detailed'):
-                for ext in ('png','svg','pdf'):
-                    bundle.writestr(f'{directory}/sequence_coverage_{mode}.{ext}',
-                                    coverage_figure_bytes(report,ext,residues_per_row,view_mode=mode))
-            for name,table in report_tables(report).items():
-                bundle.writestr(f'{directory}/{name}.csv',csv_bytes(table))
-            bundle.writestr(f'{directory}/coverage_results.xlsx',excel_bytes(report_tables(report)))
+            prefix=f'RAW {i}/{len(reports)} · {report.run}'
+            step=''
+            try:
+                for mode in ('compact','detailed'):
+                    step=f'Build {mode} map'
+                    notify(f'{prefix} · {step}')
+                    fig=build_coverage_figure(report,residues_per_row=residues_per_row,view_mode=mode)
+                    try:
+                        for ext in formats:
+                            step=f'{mode} {ext.upper()}'
+                            notify(f'{prefix} · {step}')
+                            stream=io.BytesIO()
+                            fig.savefig(stream,format=ext,dpi=190,facecolor='white',bbox_inches='tight')
+                            bundle.writestr(f'{directory}/sequence_coverage_{mode}.{ext}',stream.getvalue())
+                            completed+=1
+                    finally:
+                        plt.close(fig)
+                step='CSV and Excel tables'
+                notify(f'{prefix} · {step}')
+                tables=report_tables(report)
+                for name,table in tables.items():
+                    bundle.writestr(f'{directory}/{name}.csv',csv_bytes(table))
+                bundle.writestr(f'{directory}/coverage_results.xlsx',excel_bytes(tables))
+                completed+=1
+            except Exception as exc:
+                raise RuntimeError(f'{report.run} · {step}: {exc}') from exc
+    notify('ZIP archive complete')
     return out.getvalue()
