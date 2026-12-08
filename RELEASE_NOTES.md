@@ -1,3 +1,9 @@
+# v0.4.32 — Chromeleon regional number formatting
+
+- Accept conventional mixed thousands/decimal separators (`1,074.691765`, `1.074,691765`) in UV trace and integration numeric cells without changing the numeric value. Retain decimal comma/dot and space grouping behavior; reject malformed mixed grouping.
+- Recognize grouped integer Data Points metadata in the trace header. Single separators in general numeric cells retain the original decimal interpretation; ambiguous integer grouping is not guessed.
+- No change to MS/UV mapping, replicate comparisons, SS analysis, or project format.
+
 # v0.4.31 — replicate comparisons
 
 - Retain individual RAW comparison; add Sample means and Group means with equal weighting of independent Sample IDs, absolute or RAW-normalized relative MS area, SD/RSD, contributing and expected n, and reference-group differences.

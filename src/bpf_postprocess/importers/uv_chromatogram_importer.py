@@ -13,10 +13,17 @@ def chrom_number(value, *, optional=False):
             return None
         raise ValueError('Missing numeric value')
     s = ''.join(str(value).split()).replace('\u2212', '-')
-    # Chromeleon uses a comma decimal separator and spaces for thousands.
-    # Do not silently interpret mixed punctuation as a number.
+    # Chromeleon export formatting depends on the workstation locale.
+    # Accept mixed punctuation only when the integer groups and decimal
+    # separator form an unambiguous conventional thousands/decimal pattern.
+    # A single comma still means a decimal separator (legacy export behavior).
     if ',' in s and '.' in s:
-        raise ValueError(f'Ambiguous numeric format: {value!r}')
+        if re.fullmatch(r'[+-]?[0-9]{1,3}(?:,[0-9]{3})+\.[0-9]+(?:[eE][+-]?[0-9]+)?', s):
+            s = s.replace(',', '')  # en-US: 1,074.691765
+        elif re.fullmatch(r'[+-]?[0-9]{1,3}(?:\.[0-9]{3})+,[0-9]+(?:[eE][+-]?[0-9]+)?', s):
+            s = s.replace('.', '')  # e.g. de-DE: 1.074,691765
+        else:
+            raise ValueError(f'Ambiguous numeric format: {value!r}')
     result = float(s.replace(',', '.'))
     if not math.isfinite(result):
         raise ValueError(f'Non-finite number: {value!r}')
@@ -85,8 +92,14 @@ def read_uv_chromatogram(content: bytes, filename: str) -> UVData:
               'Time Max. (min)':df.time_min.iloc[-1],'Signal Min.':df.signal_mau.min(),
               'Signal Max.':df.signal_mau.max()}
     for key,actual in checks.items():
-        if key in info and not math.isclose(chrom_number(info[key]),actual,rel_tol=0,abs_tol=1e-6):
-            warnings.append(f'{key}: header {info[key]} differs from actual {actual}')
+        if key in info:
+            value = info[key]
+            if key == 'Data Points':
+                compact = ''.join(str(value).split())
+                if re.fullmatch(r'[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,3}(?:\.[0-9]{3})+', compact):
+                    value = compact.replace(',', '').replace('.', '')
+            if not math.isclose(chrom_number(value),actual,rel_tol=0,abs_tol=1e-6):
+                warnings.append(f'{key}: header {info[key]} differs from actual {actual}')
     if ((df.time_min.diff()*60-df.step_s).iloc[1:].abs()>0.00012).any():
         warnings.append('Reported sampling steps differ from time grid')
     signal = sections.get('signal parameter information',{}).get('Signal Info','')
